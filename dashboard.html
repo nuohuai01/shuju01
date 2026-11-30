@@ -6,12 +6,12 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.6";
+  var APP_VER="2026-11-30.7";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
     if(typeof fetch!=="function")return; // jsdom/旧环境守卫
-    fetch("https://api.github.com/repos/"+REPO+"/contents/version.json?t="+Date.now(),{cache:"no-store"})
+    fetch("version.json?t="+Date.now(),{cache:"no-store"}) // 2026-11-30：同源静态文件，不走 Contents API
       .then(function(r){if(!r.ok)throw 0;return r.json();})
       .then(function(j){
         var info=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
@@ -30,7 +30,9 @@
           })
           .catch(function(e){b.textContent="自动更新失败："+e.message+"（下次打开自动重试）";b.style.background="#dc2626";setTimeout(function(){b.remove();},8000);});
       })
-      .catch(function(){});
+      .catch(function(){
+        try{if(window.showToast)showToast("同步失败：版本检查未完成（本地数据不受影响）","err",5000);}catch(e){}
+      });
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){setTimeout(check,800);});
   else setTimeout(check,800);
@@ -562,7 +564,7 @@ if(/share=1/.test(location.search)){(function(){
       </div>
       <div>
         <h1>数据看板</h1>
-        <p><span id="pageVer" style="color:var(--primary);font-weight:600">最后更新 …</span> · 任务 · 交易数据 · 导入</p>
+        <p><span id="pageVer" style="color:var(--muted);font-weight:400">最后更新 …</span> · 任务 · 交易数据 · 导入</p>
       </div>
     </div>
     <div class="toolbar">
@@ -713,7 +715,7 @@ if(/share=1/.test(location.search)){(function(){
     <div class="sec" id="txSup">
       <div class="sec-title collapsible" onclick="toggleSec('txSup')"><span class="chev">▾</span><span id="txSupTitleText">供货方分析（发展订单数 + 环比 + 月包退订数 + 月包退订率）</span></div>
       <div class="sec-body">
-        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#ef4444"></span>退订率 ≥15% 高危</span><span class="lg"><span class="sw" style="background:#f59e0b"></span>8%–15% 关注</span><span class="lg"><span class="sw" style="background:#10b981"></span>&lt;8% 健康</span><span class="lg">环比 ▲红涨 ▼绿跌</span></div>
+        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#ef4444"></span>退订率 ≥35% 高危</span><span class="lg"><span class="sw" style="background:#f59e0b"></span>25%–35% 关注</span><span class="lg"><span class="sw" style="background:#10b981"></span>&lt;25% 健康</span><span class="lg">环比 ▲红涨 ▼绿跌</span></div>
         <div class="table-wrap no-scroll"><table class="tx-table" id="txSupTable"></table></div>
       </div>
     </div>
@@ -721,7 +723,7 @@ if(/share=1/.test(location.search)){(function(){
     <div class="sec" id="txProd">
       <div class="sec-title collapsible" onclick="toggleSec('txProd')"><span class="chev">▾</span><span id="txProdTitleText">产品分析（按供货方筛选，展示对应产品 + 环比 + 订单数 + 月包退订数 + 月包退订率）</span></div>
       <div class="sec-body">
-        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#ef4444"></span>退订率 ≥15% 高危</span><span class="lg"><span class="sw" style="background:#f59e0b"></span>8%–15% 关注</span><span class="lg"><span class="sw" style="background:#10b981"></span>&lt;8% 健康</span></div>
+        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#ef4444"></span>退订率 ≥35% 高危</span><span class="lg"><span class="sw" style="background:#f59e0b"></span>25%–35% 关注</span><span class="lg"><span class="sw" style="background:#10b981"></span>&lt;25% 健康</span></div>
         <div class="tx-filter" style="margin-top:8px;"><span class="fl">按供货方查看</span><select id="txProdSup" onchange="onProdSupChange()"><option value="">全部供货方</option></select></div>
         <div class="table-wrap no-scroll"><table class="tx-table" id="txProdTable"></table></div>
       </div>
@@ -746,7 +748,7 @@ if(/share=1/.test(location.search)){(function(){
     <div class="sec" id="txPartySup">
       <div class="sec-title collapsible" onclick="toggleSec('txPartySup')"><span class="chev">▾</span><span id="txPartySupTitleText">渠道 × 供货方质态矩阵（限额管控视图 · 跟随时间范围联动）</span></div>
       <div class="sec-body">
-        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#fecaca"></span>退订率 ≥15% 高危</span><span class="lg"><span class="sw" style="background:#fde68a"></span>8%–15% 关注</span><span class="lg"><span class="sw" style="background:#d1fae5"></span>&lt;8% 健康</span><span class="lg">灰=未投放</span></div>
+        <div class="tx-legend"><span class="lg"><span class="sw" style="background:#fecaca"></span>退订率 ≥35% 高危</span><span class="lg"><span class="sw" style="background:#fde68a"></span>25%–35% 关注</span><span class="lg"><span class="sw" style="background:#d1fae5"></span>&lt;25% 健康</span><span class="lg">灰=未投放</span></div>
         <div class="table-wrap no-scroll"><table class="tx-table" id="txPartySupTable"></table></div>
       </div>
     </div>
@@ -1416,15 +1418,18 @@ function seed(){
   const t=todayStr();
   const over=new Date();over.setDate(over.getDate()-2);
   const overS=over.toISOString().slice(0,10);
-  tasks=[
-    {id:uid(),title:"提交Q3预算表",prio:"P0",due:overS,status:"pending",note:"财务对接：王敏",seed:true},
-    {id:uid(),title:"整理客户回访名单",prio:"P1",due:t,status:"pending",note:"本周新增线索",seed:true},
-    {id:uid(),title:"完成晨会纪要",prio:"P2",due:overS,status:"done",note:"",doneAt:new Date().toISOString(),seed:true},
-    {id:uid(),title:"复盘上月转化数据",prio:"P1",due:(()=>{const d=new Date();d.setDate(d.getDate()+4);return d.toISOString().slice(0,10);})(),status:"pending",note:"",seed:true}
-  ];
+  tasks=[]; // 2026-11-30：不再内置演示任务
   tasks.forEach((tk,i)=>{ tk.created=new Date(Date.now()-(tasks.length-i)*60000).toISOString(); });
   seedMetrics();
   reports=[];
+
+
+// 2026-11-30 迁移：清除历史演示任务（seed:true 标记）
+try{
+  const arr0=JSON.parse(localStorage.getItem(KT)||"[]");
+  const filtered0=arr0.filter(t=>!t.seed);
+  if(filtered0.length!==arr0.length){localStorage.setItem(KT,JSON.stringify(filtered0));tasks=filtered0;}
+}catch(e){}
   save(KT,tasks);save(KM,metrics);save(KR,reports);
 }
 if(tasks.length===0&&metrics.length===0&&reports.length===0){seed();}
@@ -1701,7 +1706,7 @@ function renderMetrics(){
     if(_pg)_pg.setAttribute("data-dimgroup","kpiPie");
   }
   if(boxTable)boxTable.innerHTML=`<thead><tr><th>机构</th><th>近 7 日趋势</th><th>周环比<span class="u">（%）</span></th><th>发展订单量<span class="u">（笔）</span></th><th>占比<span class="u">（%）</span></th><th>环比<span class="u">（上期，%）</span></th><th>退订数<span class="u">（笔）</span></th><th>退订率<span class="u">（%）</span></th><th>退订率月环比<span class="u">（%）</span></th></tr></thead><tbody>`+
-    rows.map(r=>{const pct=total>0?r.dev/total*100:0;const hbTxt=r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+r.hb.toFixed(1)+'%';const hbCls=r.hb==null?'flat':(r.hb>=0?'up':'down');const rc=r.rate>=15?'#ef4444':r.rate>=8?'#f59e0b':'#10b981';const short=supplierLabel(r.sp);
+    rows.map(r=>{const pct=total>0?r.dev/total*100:0;const hbTxt=r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+r.hb.toFixed(1)+'%';const hbCls=r.hb==null?'flat':(r.hb>=0?'up':'down');const rc=r.rate>=35?'#ef4444':r.rate>=25?'#f59e0b':'#10b981';const short=supplierLabel(r.sp);
       var rateH=null,rateHCls='';
   if(single && scoped[0]){
     var prevK=periods[periods.indexOf(scoped[0])-1];
@@ -2455,8 +2460,8 @@ function renderPartySupMatrix(tx){
     return;
   }
   const colShow=colKeys.slice(0,14);
-  const colorFor=rate=>rate>=15?'#fecaca':rate>=8?'#fde68a':'#d1fae5';
-  const txtFor=rate=>rate>=15?'#991b1b':rate>=8?'#92400e':'#065f46';
+  const colorFor=rate=>rate>=35?'#fecaca':rate>=25?'#fde68a':'#d1fae5';
+  const txtFor=rate=>rate>=35?'#991b1b':rate>=25?'#92400e':'#065f46';
   const totalDev=rowKeys.reduce((s,p)=>s+rowsP[p].dev,0);
   const rowShow=rowKeys.slice(0,60);
   let html=`<thead><tr><th style="text-align:left">渠道方＼供货方</th>`+colShow.map(sp=>`<th title="${esc(sp)}">${esc(supplierLabel(sp)||sp)}</th>`).join("")+`<th>行合计</th></tr></thead><tbody>`;
@@ -2470,7 +2475,7 @@ function renderPartySupMatrix(tx){
       return `<td style="background:${colorFor(rate)}" title="${esc(tip)}"><div style="font-weight:700;color:${txtFor(rate)}">${c.monthDev>0?rate.toFixed(1)+"%":"—"}</div><div style="font-size:10px;color:${txtFor(rate)}">${fmt(c.dev)} 单</div></td>`;
     }).join("");
     const rowRate=rp.monthDev>0?rp.unsub/rp.monthDev*100:0;
-    const rowCls=rowRate>=15?'#b91c1c':rowRate>=8?'#92400e':'#065f46';
+    const rowCls=rowRate>=35?'#b91c1c':rowRate>=25?'#92400e':'#065f46';
     return `<tr><td style="text-align:left" title="${esc(p)}"><span class="nm" title="${esc(p)}">${esc(p)}</span></td>${tds}<td><b>${fmt(rp.dev)}</b><div style="font-size:10px;color:${rowCls}">${rowRate.toFixed(1)}%</div></td></tr>`;
   }).join("");
   html+=`<tr style="background:#f3f4f6"><td style="text-align:left;font-weight:700">列合计退订率</td>`+colShow.map(sp=>{const cs=colsS[sp];const rate=cs.monthDev>0?cs.unsub/cs.monthDev*100:0;return `<td style="font-weight:700">${cs.dev>0?rate.toFixed(1)+"%":"—"}</td>`;}).join("")+`<td><b>${fmt(totalDev)}</b></td></tr>`;
@@ -2513,7 +2518,7 @@ function renderTx(){
   }
   allDates.sort();
   const rate=monthDev?unsub/monthDev*100:0;
-  const rateCls=rate>=15?'hi':rate>=8?'mid':'lo';
+  const rateCls=rate>=35?'hi':rate>=25?'mid':'lo';
   // 2026-11-17：KPI 卡双迷你线（本月 vs 上月同位置）；monthForDaily 前移供迷你线使用
   let monthForDaily=null;
   if(txM) monthForDaily=(txY?txY:allDates.length?allDates[allDates.length-1].slice(0,4):todayStr().slice(0,4))+"-"+txM;
@@ -2634,7 +2639,7 @@ function renderSupplier(tx,preSup,prePeriods){
   const limited=supShowAll?rows:rows.slice(0,50);
   const moreRow=rows.length>50&&!supShowAll?`<tr><td colspan="6" style="text-align:center;padding:8px"><span class="tx-note">共 ${rows.length} 个供货方，当前仅显示按发展订单数排序的前 50 个</span> <button class="btn sm ghost" type="button" onclick="supShowAll=true;renderTx();">显示全部</button></td></tr>`:"";
   boxT.innerHTML=`<thead><tr><th>供货方</th><th>发展订单<span class="u">（笔）</span></th><th>环比<span class="u">（%）</span></th><th>退订数<span class="u">（笔）</span></th><th>退订率<span class="u">（%）</span></th><th>退订率环比<span class="u">（%）</span></th></tr></thead><tbody>`+
-    limited.map(r=>{const hbTxt=r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+r.hb.toFixed(1)+'%';const hbCls=r.hb==null?'flat':(r.hb>=0?'up':'down');const rc=r.rate>=15?'#ef4444':r.rate>=8?'#f59e0b':'#10b981';const wpct=maxDev>0?Math.round(r.dev/maxDev*100):0;const hit=supHit(r.sp);
+    limited.map(r=>{const hbTxt=r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+r.hb.toFixed(1)+'%';const hbCls=r.hb==null?'flat':(r.hb>=0?'up':'down');const rc=r.rate>=35?'#ef4444':r.rate>=25?'#f59e0b':'#10b981';const wpct=maxDev>0?Math.round(r.dev/maxDev*100):0;const hit=supHit(r.sp);
       return `<tr class="${hit?'sup-hit':''}"><td class="nm">${archiveLink(r.sp)}</td><td><span class="cell-bar"><span class="cbfill"><i style="width:${wpct}%"></i></span><span class="cbval">${fmt(r.dev)}</span></span></td><td class="${hbCls}">${hbTxt}</td><td>${fmt(r.unsub)}</td><td class="rate" style="color:${rc}">${r.rate.toFixed(2)}%</td><td class="${r.rateH==null?'flat':(r.rateH>=0?'up':'down')}">${r.rateH==null?'—':(r.rateH>=0?'▲ +':'▼ ')+Math.abs(r.rateH).toFixed(1)+'%'}</td></tr>`;}).join("")+moreRow+`</tbody>`;refreshProductSortArrows();
   if(supFocus&&!__supScrolled){
     __supScrolled=true;
@@ -2697,7 +2702,7 @@ function renderProduct(tx){
   const limited=prodShowAll?rows:rows.slice(0,50);
   const moreRow=rows.length>50&&!prodShowAll?`<tr><td colspan="6" style="text-align:center;padding:8px"><span class="tx-note">共 ${rows.length} 个产品，当前仅显示按退订率排序的前 50 个</span> <button class="btn sm ghost" type="button" onclick="prodShowAll=true;renderTx();">显示全部</button></td></tr>`:"";
   boxT.innerHTML=`<thead><tr><th class="sort-th" data-key="name" onclick="onSortProduct('name')">包名(产品)<span class="sort-arrow"></span></th><th class="sort-th" data-key="dev" onclick="onSortProduct('dev')">发展订单<span class="u">（笔）</span><span class="sort-arrow"></span></th><th>订单环比<span class="u">（%）</span></th><th class="sort-th" data-key="unsub" onclick="onSortProduct('unsub')">退订数<span class="u">（笔）</span><span class="sort-arrow"></span></th><th class="sort-th" data-key="rate" onclick="onSortProduct('rate')">退订率<span class="u">（%）</span><span class="sort-arrow"></span></th><th>退订率环比<span class="u">（%）</span></th></tr></thead><tbody>`+
-    limited.map(r=>{const col=r.rate>=15?'#ef4444':r.rate>=8?'#f59e0b':'#10b981';const wpct=maxDev>0?Math.round(r.dev/maxDev*100):0;
+    limited.map(r=>{const col=r.rate>=35?'#ef4444':r.rate>=25?'#f59e0b':'#10b981';const wpct=maxDev>0?Math.round(r.dev/maxDev*100):0;
       return `<tr class="${r._hit?'sup-hit':''}">${r._hit?'<td class="nm"><b style="color:#854d0e">⭐ '+esc(r.pn)+'</b></td>':`<td class="nm">${esc(r.pn)}</td>`}<td><span class="cell-bar"><span class="cbfill"><i style="width:${wpct}%"></i></span><span class="cbval">${fmt(r.dev)}</span></span></td><td class="${r.hb==null?'flat':(r.hb>=0?'up':'down')}">${r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+Math.abs(r.hb).toFixed(1)+'%'}</td><td>${fmt(r.unsub)}</td><td class="rate" style="color:${col}">${r.rate.toFixed(2)}%</td><td class="${r.rateH==null?'flat':(r.rateH>=0?'up':'down')}">${r.rateH==null?'—':(r.rateH>=0?'▲ +':'▼ ')+Math.abs(r.rateH).toFixed(1)+'%'}</td></tr>`;}).join("")+moreRow+`</tbody>`;
 }
 function recomputeChan(tx){
