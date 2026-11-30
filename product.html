@@ -1289,6 +1289,9 @@ missInit();
   async function __wbLoadFromCloud(){
     if(__syncing)return;__syncing=true;
     try{
+      var __btn=document.getElementById("btnWbSync");
+      var __setB=function(t2){try{if(__btn){__btn.textContent=t2;__btn.disabled=true;}}catch(e){}};
+      __setB("⟳ 拉取云端数据…");
       var t=Date.now();
       var sources=[
         async function(){
@@ -1327,11 +1330,13 @@ missInit();
         }
       }
       if(!d||!d.ls)throw new Error("云端快照为空");
+      __setB("✓ 已拉取，解密中…");
       var cloudTime=(d.tx&&d.tx.meta&&d.tx.meta.time)||"";
       var localTx=null;
       try{localTx=JSON.parse(localStorage.getItem(__KTX)||"null");}catch(e){}
       var localTime=(localTx&&localTx.meta&&localTx.meta.time)||"";
       async function applyCloud(){
+        __setB("⟳ 写入本地存储…");
         var n=0;
         Object.keys(d.ls).forEach(function(k){try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
         if(d.tx){
@@ -1343,21 +1348,22 @@ missInit();
         }
         try{localStorage.setItem(__SNAPT,d.time||"");}catch(e){}
         __log("已载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"），正在刷新…");
+        __setB("✓ 完成，正在刷新…");
         setTimeout(function(){location.reload();},600);
       }
       if(cloudTime&&cloudTime===localTime){
-        __syncing=false;
+        __syncing=false;__setB("载入云端");
         __log("云端与本机数据一致，已是最新（更新于 "+cloudTime+"）");
         return;
       }
       if(cloudTime&&localTime&&cloudTime<localTime){
-        __syncing=false;
+        __syncing=false;__setB("载入云端");
         if(!confirm("云端快照时间（"+cloudTime+"）早于本机（"+localTime+"），载入会用旧数据覆盖本机。确定继续？"))return;
         __syncing=true;
       }
       await applyCloud();
     }catch(err){
-      __syncing=false;
+      __syncing=false;__setB("载入云端");
       __log("载入失败："+(err&&err.message||err));
     }
   }
