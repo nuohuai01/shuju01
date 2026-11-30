@@ -6,7 +6,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.1";
+  var APP_VER="2026-11-30.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -572,6 +572,7 @@ if(/share=1/.test(location.search)){(function(){
         <button class="btn" id="btnMore" onclick="toggleMore(event)">更多 ▾</button>
         <div class="more-menu" id="moreMenu">
           <button class="btn" id="btnLoadCloud" title="用云端最新数据覆盖本机（数据更新由 WorkBuddy 流水线推送）">载入云端</button>
+          <button class="btn" id="btnPushCloud" title="把本机全部看板数据加密上传到云端（需在同步设置里配置令牌）" onclick="autoShareAfterImport();doShareSync('手动推送')">推送云端</button>
           <button class="btn" id="btnSyncSettings" title="配置快照口令（仅存本机）">同步设置</button>
         </div>
       </div>
@@ -824,6 +825,7 @@ if(/share=1/.test(location.search)){(function(){
       <input class="m-input" id="syncToken" type="password" placeholder="github_pat_…" autocomplete="off"></div>
     <div class="m-field"><label>快照口令（≥12 位，加密快照用，忘记将无法从云端解密）</label>
       <input class="m-input" id="syncPwd" type="password" placeholder="设置快照加密口令" autocomplete="off"></div>
+    <div class="m-field"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="syncAuto" style="width:auto;"> 数据有变更时自动推送云端（约 1 分钟内）</label></div>
     <div class="m-acts" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;">
       <button class="btn ghost" id="syncTestBtn" onclick="syncTest()">测试连接</button>
       <button class="btn ghost" onclick="syncClear()">清除本机令牌</button>
@@ -995,7 +997,7 @@ const load=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))||def;}catch(
 let userChanMap=load(KCM,{});
 let save=(k,v)=>{localStorage.setItem(k,JSON.stringify(v));maybeAutoSync(k);};
 const SYNC_KEYS=["wb_workdash_tasks","wb_workdash_metrics","wb_workdash_reports","wb_workdash_tx",
- "wb_project_archive","wb_product_data","wb_workdash_chanmap","wb_miss_priority_v1","wb_workdash_weeklyReport"];
+ "wb_project_archive","wb_product_data","wb_workdash_chanmap","wb_miss_priority_v1","wb_workdash_weeklyReport","wb_product_status_edits"];
 let __autoSyncT=null;
 let __syncReady=false;
 ["pointerdown","keydown","change"].forEach(function(ev){
@@ -1054,12 +1056,15 @@ function showSyncSettings(){
   const m=document.getElementById("wbSyncMask");if(!m)return;
   document.getElementById("syncToken").value=getToken();
   document.getElementById("syncPwd").value=getPwd();
+  try{document.getElementById("syncAuto").checked=!!localStorage.getItem("wb_autopush");}catch(e){}
   m.classList.add("show");
 }
 function syncClose(){const m=document.getElementById("wbSyncMask");if(m)m.classList.remove("show");}
 function syncSave(){
   const t=document.getElementById("syncToken").value.trim();
   const p=document.getElementById("syncPwd").value.trim();
+  const a=document.getElementById("syncAuto")&&document.getElementById("syncAuto").checked?"1":"";
+  try{a?localStorage.setItem("wb_autopush","1"):localStorage.removeItem("wb_autopush");}catch(e){}
   setToken(t);setPwd(p);syncClose();
   try{showToast("已保存到本机 localStorage（不随快照上传）","ok");}catch(e){}
 }
@@ -1182,7 +1187,7 @@ async function doShareSync(reason){
   try{showToast("开始同步：加密快照后上传，约需数秒（视网络而定）","");}catch(e){}
   try{
     var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0)lsAll[k]=localStorage.getItem(k);}
-    var d={_export:"workdash_full",_v:3,time:new Date().toISOString(),ls:lsAll};
+    var d={_export:"workdash_full",_v:4,time:new Date().toISOString(),ls:lsAll};
     var tx=getTx();if(tx)d.tx=tx;
     var payload=JSON.stringify(d);
     // 内容校验：本地数据异常（空/过小）时拒绝上传，避免把云端快照写坏
@@ -1204,6 +1209,24 @@ async function doShareSync(reason){
     }
     var b64="";try{b64=btoa(unescape(encodeURIComponent(payload)));}catch(e){b64="";}
     if(!b64||b64.length<800){try{showToast("同步已中止：数据编码异常（未覆盖云端快照）","err",6000);}catch(e){}__btnRestore();__syncing=false;return false;}
+    // 2026-11-30 云端新鲜度守卫：推送前比对云端快照时间，云端有未载入的新数据时拒绝（保护每日流水线成果）
+    try{
+      var __m=await fetch("https://api.github.com/repos/"+GIT_SYNC.owner+"/"+GIT_SYNC.repo+"/contents/"+GIT_SYNC.path+"?t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+tk,"Accept":"application/vnd.github+json"}});
+      if(__m.ok){
+        var __mj=await __m.json();
+        var __bl=await fetch("https://api.github.com/repos/"+GIT_SYNC.owner+"/"+GIT_SYNC.repo+"/git/blobs/"+__mj.sha,{cache:"no-store",headers:{Authorization:"Bearer "+tk,"Accept":"application/vnd.github+json"}});
+        if(__bl.ok){
+          var __bj=await __bl.json();
+          var __meta=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(__bj.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
+          var __cloudT=__meta.time||"";
+          var __localT="";try{__localT=localStorage.getItem("wb_snap_time")||"";}catch(e){}
+          if(__cloudT&&__localT&&__cloudT>__localT){
+            try{showToast("同步已中止：云端有比本机新的数据（云端 "+__cloudT.slice(0,19).replace("T"," ")+"），请先点「载入云端」再修改数据","err",9000);}catch(e){}
+            __btnRestore();__syncing=false;return false;
+          }
+        }
+      }
+    }catch(eGuard){/* 守卫网络异常时放行 */}
     var u="https://api.github.com/repos/"+GIT_SYNC.owner+"/"+GIT_SYNC.repo+"/contents/"+GIT_SYNC.path;
     var ok=false,msg="";
     for(var attempt=0;attempt<2&&!ok;attempt++){
@@ -1252,8 +1275,7 @@ function downloadSnapshotFile(reason){
 }
 let __autoDl=false;
 function autoShareAfterImport(){
-  // 2026-11-25：快照推送由 WorkBuddy 流水线接管，浏览器自动分享停用
-  return;
+  // 2026-11-30 重新启用：全部看板数据更新即推送（doShareSync 内置云端新鲜度守卫）
   if(/share=1/.test(location.search))return; // 分享装载页不产生
   setTimeout(function(){doShareSync("交易导入");},800);
 }
