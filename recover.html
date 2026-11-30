@@ -31,6 +31,12 @@
 </div>
 <script>
 const REPO="nuohuai01/shuju01", PWD_KEY="snap_pwd";
+function fetchTO(url, opts, ms){
+  opts = opts || {};
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms || 60000);
+  return fetch(url, Object.assign({}, opts, {signal: ctl.signal})).finally(() => clearTimeout(timer));
+}
 const logEl=document.getElementById("log"), statEl=document.getElementById("stat");
 function log(msg,cls){const d=document.createElement("div");if(cls)d.className=cls;d.textContent=msg;logEl.appendChild(d);logEl.scrollTop=logEl.scrollHeight;}
 function setStat(s){statEl.textContent=s;}
@@ -54,11 +60,11 @@ document.getElementById("go").onclick=async function(){
   // 源1: api.github.com (metadata→blob)
   try{
     log("源1 api.github.com：请求 metadata…");
-    const r1=await fetch("https://api.github.com/repos/"+REPO+"/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
+    const r1=await fetchTO("https://api.github.com/repos/"+REPO+"/contents/snapshot-v2.json?t="+t,{cache:"no-store"},90000);
     if(!r1.ok)throw new Error("HTTP "+r1.status);
     const m=await r1.json();
     log("源1 metadata OK sha="+String(m.sha).slice(0,10)+" size="+m.size);
-    const r2=await fetch("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha+"?t="+t,{cache:"no-store"});
+    const r2=await fetchTO("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha+"?t="+t,{cache:"no-store"},120000);
     if(!r2.ok)throw new Error("blob HTTP "+r2.status);
     const b=await r2.json();
     snap=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),c=>c.charCodeAt(0))));
@@ -68,14 +74,14 @@ document.getElementById("go").onclick=async function(){
   // 源2: Pages
   if(!snap)try{
     log("源2 Pages：请求…");
-    const r=await fetch("snapshot-v2.json?t="+t,{cache:"no-store"});
+    const r=await fetchTO("snapshot-v2.json?t="+t,{cache:"no-store"},90000);
     if(!r.ok)throw new Error("HTTP "+r.status);
     snap=await r.json();srcName="Pages";log("源2 成功","ok");
   }catch(e){log("源2 失败："+e.message,"err");}
   // 源3: raw
   if(!snap)try{
     log("源3 raw.githubusercontent：请求…");
-    const r=await fetch("https://raw.githubusercontent.com/"+REPO+"/main/snapshot-v2.json?t="+t,{cache:"no-store"});
+    const r=await fetchTO("https://raw.githubusercontent.com/"+REPO+"/main/snapshot-v2.json?t="+t,{cache:"no-store"},90000);
     if(!r.ok)throw new Error("HTTP "+r.status);
     snap=await r.json();srcName="raw";log("源3 成功","ok");
   }catch(e){log("源3 失败："+e.message,"err");}
