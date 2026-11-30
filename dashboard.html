@@ -6,7 +6,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.5";
+  var APP_VER="2026-11-30.6";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1120,10 +1120,14 @@ async function silentCloudSync(){
     var lm=(localTx&&localTx.meta&&localTx.meta.time)||"";
     if(cloudT===lm||cloudT<lm)return; // 一致或本机更新：不动
     if(cloudT>lm){
-      // 云端批次更新：静默同步交易数据（只写 tx，不动待办/台账等个人数据）
+      // 防循环守卫：同一云端批次只自动应用一次；写入校验失败则不刷新（避免无限刷新循环）
+      try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
-      if(JSON.stringify(d.tx).length<3500000)try{localStorage.setItem(KTX,JSON.stringify(d.tx));}catch(e){}
-      if(typeof idbSet==="function"){try{await idbSet(KTX,d.tx);}catch(e){}}
+      var __written=false;
+      if(JSON.stringify(d.tx).length<3500000){try{localStorage.setItem(KTX,JSON.stringify(d.tx));__written=true;}catch(e){}}
+      if(typeof idbSet==="function"){try{await idbSet(KTX,d.tx);__written=true;}catch(e){}}
+      if(!__written){try{showToast("自动同步写入失败（已停止，避免刷新循环）","err",8000);}catch(e){}return;}
+      try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
       try{showToast("已自动同步云端最新交易数据（截至 "+((d.tx.meta&&d.tx.meta.dateMax)||"")+"），刷新生效","ok",5000);}catch(e){}
       setTimeout(function(){location.reload();},800);
     }
