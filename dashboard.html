@@ -582,9 +582,9 @@ if(/share=1/.test(location.search)){(function(){
       <input type="file" id="fileInput" accept="application/json" class="hidden">
     </div>
     <nav class="tabs board-nav">
-      <a class="tab active" href="dashboard.html" onclick="return goTab('dash')">数据看板</a>
-      <a class="tab" href="project.html" onclick="return goTab('proj')">项目档案</a>
-      <a class="tab" href="product.html" onclick="return goTab('prod')">产品台账</a>
+      <a class="tab active" href="dashboard.html?v=" onclick="this.href=this.href.split('?')[0]+'?v='+Date.now();return goTab('dash')">数据看板</a>
+      <a class="tab" href="project.html?v=" onclick="this.href=this.href.split('?')[0]+'?v='+Date.now();return goTab('proj')">项目档案</a>
+      <a class="tab" href="product.html?v=" onclick="this.href=this.href.split('?')[0]+'?v='+Date.now();return goTab('prod')">产品台账</a>
     </nav>
   </header>
 
