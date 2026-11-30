@@ -346,8 +346,8 @@ if(/share=1/.test(location.search)){(function(){
     </div>
     
 <!-- ===== 云端同步（与数据看板同源同机制：多源取数+智能载入+IndexedDB等待写入）===== -->
-<span id="prodBadge" style="font-size:12px;color:#6b7280;margin-right:8px;">最后更新 …</span>
-<button class="btn" id="btnWbSync" style="margin-right:8px;">载入云端</button>
+<span id="prodBadge" style="font-size:12px;color:var(--primary,#4f46e5);font-weight:600;margin-right:8px;">最后更新 …</span>
+<button class="btn sm" id="btnWbSync" style="padding:0 12px;min-height:34px;margin-right:8px;white-space:nowrap;">⟳ 同步云端</button>
 
     <nav class="tabs board-nav">
       <a class="tab" href="dashboard.html?v=" onclick="this.href=this.href.split('?')[0]+'?v='+Date.now();return goTab('dash')">数据看板</a>
