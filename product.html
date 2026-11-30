@@ -1380,5 +1380,90 @@ missInit();
   });
 })();
 </script>
+
+<!-- ===== 交易指标弹窗（2026-11-30）：看数据改为页内弹窗，不再跳转数据看板 ===== -->
+<div id="txModal" style="display:none;position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:86vh;overflow-y:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.25);">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+      <div>
+        <div style="font-size:16px;font-weight:700;" id="txmTitle">交易指标</div>
+        <div style="font-size:12px;color:#6b7280;margin-top:2px;" id="txmSub"></div>
+      </div>
+      <button onclick="document.getElementById('txModal').style.display='none'" style="border:none;background:#f3f4f6;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;">关闭</button>
+    </div>
+    <div id="txmCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px;"></div>
+    <div style="font-size:13px;font-weight:700;margin:16px 0 6px;">渠道类型分析 <span style="font-weight:400;color:#6b7280;font-size:11.5px;">（本月订单量 · 占比 · 退订率 · 环比 · 双月迷你趋势）</span></div>
+    <div id="txmTypes"></div>
+    <div id="txmEmpty" style="display:none;color:#6b7280;font-size:13px;padding:14px 0;">暂无该供货方的交易数据。</div>
+  </div>
+</div>
+<script>
+(function(){
+  const __KTX="wb_workdash_tx", __IDB="wb_workdash_db", __STORE="kv";
+  function idbOpen(){return new Promise(function(res,rej){const r=indexedDB.open(__IDB,1);r.onupgradeneeded=function(e){if(!e.target.result.objectStoreNames.contains(__STORE))e.target.result.createObjectStore(__STORE);};r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};});}
+  function idbGet(k){return new Promise(function(res){idbOpen().then(function(db){const r=db.transaction(__STORE,"readonly").objectStore(__STORE).get(k);r.onsuccess=function(){res(r.result);};r.onerror=function(){res(undefined);};}).catch(function(){res(undefined);});});}
+  async function loadTx(){
+    try{const s=localStorage.getItem(__KTX);if(s){const v=JSON.parse(s);if(v&&v.supplierDay)return v;}}catch(e){}
+    try{const v=await idbGet(__KTX);if(v&&v.supplierDay)return v;}catch(e){}
+    return null;
+  }
+  function fmt(n){return Number(n||0).toLocaleString("zh-CN",{maximumFractionDigits:0});}
+  function svgSpark(vals,color){if(!vals||vals.length<2)return "";const w=110,h=30,mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),rg=(mx-mn)||1;const pts=vals.map(function(v,i){return (i/(vals.length-1)*w).toFixed(1)+","+(h-3-((v-mn)/rg)*(h-6)).toFixed(1);}).join(" ");return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block"><polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';}
+  function svgBars(a,b,la,lb){const mx=Math.max(a,b)||1;return '<svg width="110" height="34" viewBox="0 0 110 34" style="display:block"><rect x="18" y="'+(34-4-(a/mx)*26)+'" width="30" height="'+Math.max((a/mx)*26,1)+'" fill="#94a3b8"/><text x="33" y="'+(34-8-(a/mx)*26)+'" font-size="8" text-anchor="middle" fill="#64748b">'+fmt(a)+'</text><rect x="62" y="'+(34-4-(b/mx)*26)+'" width="30" height="'+Math.max((b/mx)*26,1)+'" fill="#4f46e5"/><text x="77" y="'+(34-8-(b/mx)*26)+'" font-size="8" text-anchor="middle" fill="#4f46e5">'+fmt(b)+'</text><text x="33" y="32" font-size="7.5" text-anchor="middle" fill="#94a3b8">'+la+'</text><text x="77" y="32" font-size="7.5" text-anchor="middle" fill="#4f46e5">'+lb+'</text></svg>';}
+  window.showTxModal=async function(sup,prodName){
+    const modal=document.getElementById("txModal");
+    document.getElementById("txmTitle").textContent="交易指标 · "+(sup||"未知名");
+    document.getElementById("txmSub").textContent=(prodName||"")+" · 口径：负责机构 · 白名单状态";
+    document.getElementById("txmCards").innerHTML="";document.getElementById("txmTypes").innerHTML="";
+    document.getElementById("txmEmpty").style.display="none";
+    modal.style.display="flex";
+    const tx=await loadTx();
+    const supDay=tx&&tx.supplierDay&&tx.supplierDay[sup];
+    if(!supDay||!Object.keys(supDay).length){document.getElementById("txmEmpty").style.display="block";return;}
+    const days=Object.keys(supDay).sort();
+    const months={};days.forEach(function(d){months[d.slice(0,7)]=true;});
+    const mKeys=Object.keys(months).sort();const curM=mKeys[mKeys.length-1],prevM=mKeys.length>1?mKeys[mKeys.length-2]:null;
+    const curDays=days.filter(function(d){return d.slice(0,7)===curM;});
+    function sum(ds,src){let dev=0,md=0,un=0;ds.forEach(function(d){const c=src?src[d]||{}:{};dev+=c.dev||0;md+=c.monthDev||0;un+=c.unsub||0;});return{dev:dev,md:md,un:un};}
+    const cur=sum(curDays,supDay),prev=sum(prevM?days.filter(function(d){return d.slice(0,7)===prevM;}):[],supDay);
+    const rate=cur.md?cur.un/cur.md*100:0,prevRate=prev.md?prev.un/prev.md*100:0;
+    const sparkSeries=k=>curDays.map(function(d){return (supDay[d]||{})[k]||0;});
+    const hbTxt=v=>(v>=0?"▲":"▼")+Math.abs(v).toFixed(1)+"%";
+    function card(title,val,extra,vals,color){return '<div style="background:#eef2ff;border-radius:10px;padding:10px 12px;"><div style="font-size:11.5px;color:#6b7280;">'+title+'</div><div style="font-size:19px;font-weight:700;margin:2px 0;">'+val+'</div><div style="font-size:11px;color:#6b7280;">'+extra+'</div><div style="margin-top:4px;">'+svgSpark(vals,color)+'</div></div>';}
+    const devHb=prev.dev?(cur.dev/prev.dev-1)*100:0;
+    const mdHb=prev.md?(cur.md/prev.md-1)*100:0;
+    const unHb=prev.un?(cur.un/prev.un-1)*100:0;
+    const rtHb=rate-prevRate;
+    document.getElementById("txmCards").innerHTML=
+      card("发展订单量（"+curM+"）",fmt(cur.dev)+" 笔","环比 "+hbTxt(devHb),sparkSeries("dev"),"#4f46e5")+
+      card("月订购单量（"+curM+"）",fmt(cur.md)+" 笔","环比 "+hbTxt(mdHb),sparkSeries("monthDev"),"#4f46e5")+
+      card("退订数（"+curM+"）",fmt(cur.un)+" 笔","环比 "+hbTxt(unHb),sparkSeries("unsub"),"#dc2626")+
+      card("月包退订率",rate.toFixed(2)+"%","环比 "+(rtHb>=0?"▲":"▼")+Math.abs(rtHb).toFixed(1)+"pp",sparkSeries("monthDev"),"#dc2626");
+    const tsd=(tx.typeSupDay||{})[sup]||{};
+    const rows=[];
+    for(const tp in tsd){
+      const sd=tsd[tp]||{};
+      const cDays=days.filter(function(d){return d.slice(0,7)===curM;});
+      let cm=0,cu=0;cDays.forEach(function(d){const c2=sd[d]||{};cm+=c2.monthDev||0;cu+=c2.unsub||0;});
+      let pm=0,pu=0;if(prevM)days.filter(function(d){return d.slice(0,7)===prevM;}).forEach(function(d){const c2=sd[d]||{};pm+=c2.monthDev||0;pu+=c2.unsub||0;});
+      if(cm<=0&&cu<=0)continue;
+      const series=cDays.map(function(d){return (sd[d]||{}).monthDev||0;});
+      const hb=pm?(cm/pm-1)*100:0;
+      rows.push({tp:tp,cm:cm,cu:cu,rt:cm?cu/cm*100:0,hb:hb,series:series});
+    }
+    rows.sort(function(a,b){return b.cm-a.cm;});
+    const tot=rows.reduce(function(s2,r){return s2+r.cm;},0);
+    const tRowsEl=document.getElementById("txmTypes");
+    if(!rows.length){tRowsEl.innerHTML='<div style="color:#6b7280;font-size:13px;">本月无渠道类型明细</div>';}
+    else{
+      tRowsEl.innerHTML=rows.map(function(r){
+        const hb=r.hb>=0?"▲":"▼";
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=20?"#dc2626":"#0f172a")+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+hb+Math.abs(r.hb).toFixed(1)+'%</div><div style="margin-left:auto;">'+svgSpark(r.series,"#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
+      }).join("");
+    }
+  };
+})();
+</script>
+
 </body>
 </html>
