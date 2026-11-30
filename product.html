@@ -6,7 +6,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.6";
+  var APP_VER="2026-11-30.7";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -331,7 +331,7 @@ if(/share=1/.test(location.search)){(function(){
       </div>
       <div>
         <h1>上架产品台账</h1>
-        <p>新接入项目 · 存量 / 宽带上架产品统计</p>
+        <p><span id="prodBadge" style="color:var(--muted,#6b7280);font-weight:400">最后更新 …</span> · 存量 / 宽带上架产品统计</p>
       </div>
     </div>
     <div class="toolbar">
@@ -346,7 +346,6 @@ if(/share=1/.test(location.search)){(function(){
     </div>
     
 <!-- ===== 云端同步（与数据看板同源同机制：多源取数+智能载入+IndexedDB等待写入）===== -->
-<span id="prodBadge" style="font-size:12px;color:var(--primary,#4f46e5);font-weight:600;margin-right:8px;">最后更新 …</span>
 <button class="btn sm" id="btnWbSync" style="padding:0 12px;min-height:34px;margin-right:8px;white-space:nowrap;">⟳ 同步云端</button>
 
     <nav class="tabs board-nav">
@@ -982,7 +981,7 @@ function renderTables(){
     <td>${statusToggle("stock",p.offerId,"skuStatus",p.skuStatus,["上架","下架"])}</td>
     <td>${statusToggle("stock",p.offerId,"status",p.status,["开启","关闭"])}</td>
     <td>${textInput("stock",p.offerId,"interfaceId",p.interfaceId,"接口ID")}</td>
-    <td class="ops">${supKey(p)?`<a class="linkbtn" title="查看该供货方交易数据（弹窗展示）" href="javascript:void(0)" onclick="showTxModal(supKey(p), p.name)">看数据</a> `:""}<button class="del-btn" onclick="askDel('stock','${esc(p.offerId)}','${esc(p.name)}')">删除</button></td></tr>`).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted)">无数据</td></tr>';
+    <td class="ops">${supKey(p)?`<a class="linkbtn" title="查看该供货方交易数据（弹窗展示）" href="javascript:void(0)" data-sup="${esc(supKey(p))}" data-pname="${esc(p.name)}" data-ifid="${esc(p.interfaceId||p.providerNo||"")}" onclick="showTxModal(this.dataset.sup, this.dataset.pname, this.dataset.ifid)">看数据</a> `:""}<button class="del-btn" onclick="askDel('stock','${esc(p.offerId)}','${esc(p.name)}')">删除</button></td></tr>`).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted)">无数据</td></tr>';
   document.querySelector("#tblBroad tbody").innerHTML=bb.map(p=>`<tr class="${onShelfBroad(p)?'':'off'}">
     <td title="${esc(p.name)}">${esc(p.name)}</td><td title="${esc(p.provider)}">${esc(archShortOf(p.provider))}</td><td title="${esc(p.operator)}">${esc(p.operator)}</td>
     <td title="${esc(p.rate)}">${esc(p.rate)}</td><td>${textInput("broad",p.productNo,"province",p.province||"","省")}</td><td title="${esc(p.city)}">${esc(p.city)}</td>
@@ -990,7 +989,7 @@ function renderTables(){
     <td>${numInput("broad",p.productNo,"commission",p.commission)}</td>
     <td>${statusToggle("broad",p.productNo,"commissionType",p.commissionType||"商机单类",["商机单类","竣工类"])}</td>
     <td>${statusToggle("broad",p.productNo,"shelf",p.shelf,["已上架","已下架","暂不上架"])}</td>
-    <td class="ops">${supKey(p)?`<a class="linkbtn" title="查看该供货方交易数据（弹窗展示）" href="javascript:void(0)" onclick="showTxModal(supKey(p), p.name)">看数据</a> `:""}<button class="del-btn" onclick="askDel('broad','${esc(p.productNo)}','${esc(p.name)}')">删除</button></td></tr>`).join("")||'<tr><td colspan="11" style="text-align:center;color:var(--muted)">无数据</td></tr>';
+    <td class="ops">${supKey(p)?`<a class="linkbtn" title="查看该供货方交易数据（弹窗展示）" href="javascript:void(0)" data-sup="${esc(supKey(p))}" data-pname="${esc(p.name)}" data-ifid="${esc(p.interfaceId||p.providerNo||"")}" onclick="showTxModal(this.dataset.sup, this.dataset.pname, this.dataset.ifid)">看数据</a> `:""}<button class="del-btn" onclick="askDel('broad','${esc(p.productNo)}','${esc(p.name)}')">删除</button></td></tr>`).join("")||'<tr><td colspan="11" style="text-align:center;color:var(--muted)">无数据</td></tr>';
 }
 
 // ---- 布局切换（单列 / 双列）----
@@ -1456,9 +1455,9 @@ setInterval(__silentCloudSync,300000);
   function fmt(n){return Number(n||0).toLocaleString("zh-CN",{maximumFractionDigits:0});}
   function svgSpark(vals,color){if(!vals||vals.length<2)return "";const w=110,h=30,mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),rg=(mx-mn)||1;const pts=vals.map(function(v,i){return (i/(vals.length-1)*w).toFixed(1)+","+(h-3-((v-mn)/rg)*(h-6)).toFixed(1);}).join(" ");return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block"><polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';}
   function svgBars(a,b,la,lb){const mx=Math.max(a,b)||1;return '<svg width="110" height="34" viewBox="0 0 110 34" style="display:block"><rect x="18" y="'+(34-4-(a/mx)*26)+'" width="30" height="'+Math.max((a/mx)*26,1)+'" fill="#94a3b8"/><text x="33" y="'+(34-8-(a/mx)*26)+'" font-size="8" text-anchor="middle" fill="#64748b">'+fmt(a)+'</text><rect x="62" y="'+(34-4-(b/mx)*26)+'" width="30" height="'+Math.max((b/mx)*26,1)+'" fill="#4f46e5"/><text x="77" y="'+(34-8-(b/mx)*26)+'" font-size="8" text-anchor="middle" fill="#4f46e5">'+fmt(b)+'</text><text x="33" y="32" font-size="7.5" text-anchor="middle" fill="#94a3b8">'+la+'</text><text x="77" y="32" font-size="7.5" text-anchor="middle" fill="#4f46e5">'+lb+'</text></svg>';}
-  window.showTxModal=async function(sup,prodName){
+  window.showTxModal=async function(sup,prodName,ifid){
     const modal=document.getElementById("txModal");
-    document.getElementById("txmTitle").textContent="交易指标 · "+(sup||"未知名");
+    document.getElementById("txmTitle").textContent=(prodName||"交易指标")+((ifid)?" · 接口 "+ifid:"");
     document.getElementById("txmSub").textContent=(prodName||"")+" · 口径：负责机构 · 白名单状态";
     document.getElementById("txmCards").innerHTML="";document.getElementById("txmTypes").innerHTML="";
     document.getElementById("txmEmpty").style.display="none";
@@ -1484,7 +1483,7 @@ setInterval(__silentCloudSync,300000);
       card("发展订单量（"+curM+"）",fmt(cur.dev)+" 笔","环比 "+hbTxt(devHb),sparkSeries("dev"),"#4f46e5")+
       card("月订购单量（"+curM+"）",fmt(cur.md)+" 笔","环比 "+hbTxt(mdHb),sparkSeries("monthDev"),"#4f46e5")+
       card("退订数（"+curM+"）",fmt(cur.un)+" 笔","环比 "+hbTxt(unHb),sparkSeries("unsub"),"#dc2626")+
-      card("月包退订率",rate.toFixed(2)+"%","环比 "+(rtHb>=0?"▲":"▼")+Math.abs(rtHb).toFixed(1)+"pp",sparkSeries("monthDev"),"#dc2626");
+      card("月包退订率","<span style=\"color:"+(rate>=35?"#dc2626":(rate>=25?"#d97706":"#059669"))+"\">"+rate.toFixed(2)+"%</span>","环比 "+(rtHb>=0?"▲":"▼")+Math.abs(rtHb).toFixed(1)+"pp",sparkSeries("monthDev"),"#dc2626");
     const tsd=(tx.typeSupDay||{})[sup]||{};
     const rows=[];
     for(const tp in tsd){
@@ -1504,7 +1503,7 @@ setInterval(__silentCloudSync,300000);
     else{
       tRowsEl.innerHTML=rows.map(function(r){
         const hb=r.hb>=0?"▲":"▼";
-        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=20?"#dc2626":"#0f172a")+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+hb+Math.abs(r.hb).toFixed(1)+'%</div><div style="margin-left:auto;">'+svgSpark(r.series,"#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+hb+Math.abs(r.hb).toFixed(1)+'%</div><div style="margin-left:auto;">'+svgSpark(r.series,"#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
       }).join("");
     }
   };
