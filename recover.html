@@ -21,6 +21,7 @@
   <h1>数据看板 · 云端恢复工具</h1>
   <div class="sub">从 GitHub 拉取云端快照 → 解密 → 逐键写入本机（每一步显示成败）。用于「载入云端」失效时的手动恢复。</div>
   <input type="password" id="pwd" placeholder="快照口令" value="111111">
+  <input type="password" id="ghtok" placeholder="GitHub 令牌（选填，粘贴后无 403 限制）" style="margin-top:8px;" autocomplete="off">
   <button id="go">开始恢复</button>
   <span id="stat" style="margin-left:12px;font-size:13px;color:#6b7280;"></span>
 </div>
@@ -60,11 +61,11 @@ document.getElementById("go").onclick=async function(){
   // 源1: api.github.com (metadata→blob)
   try{
     log("源1 api.github.com：请求 metadata…");
-    const r1=await fetchTO("https://api.github.com/repos/"+REPO+"/contents/snapshot-v2.json?t="+t,{cache:"no-store"},90000);
+    const __tk=(document.getElementById("ghtok")||{}).value||"";const r1=await fetchTO("https://api.github.com/repos/"+REPO+"/contents/snapshot-v2.json?t="+t,{cache:"no-store",headers:__tk?{Authorization:"Bearer "+__tk}:{}},90000);
     if(!r1.ok)throw new Error("HTTP "+r1.status);
     const m=await r1.json();
     log("源1 metadata OK sha="+String(m.sha).slice(0,10)+" size="+m.size);
-    const r2=await fetchTO("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha+"?t="+t,{cache:"no-store"},120000);
+    const r2=await fetchTO("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha+"?t="+t,{cache:"no-store",headers:__tk?{Authorization:"Bearer "+__tk}:{}},120000);
     if(!r2.ok)throw new Error("blob HTTP "+r2.status);
     const b=await r2.json();
     snap=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),c=>c.charCodeAt(0))));
