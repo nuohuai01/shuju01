@@ -6,7 +6,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.3";
+  var APP_VER="2026-11-30.4";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -22,11 +22,12 @@
         (document.body||document.documentElement).appendChild(b);
         fetch("https://api.github.com/repos/"+REPO+"/contents/"+SELF+"?t="+Date.now(),{cache:"no-store"})
           .then(function(r){return r.json();})
-          .then(function(m){return fetch("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha,{cache:"no-store"}).then(function(r2){return r2.json();}).then(function(bl){
-            var html=new TextDecoder().decode(Uint8Array.from(atob(bl.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);}));
+          .then(function(m){
+            // 2026-11-30.4 修复：document.write 会在旧全局作用域里执行新代码，顶层 const/let 与旧声明冲突（Identifier already declared）导致整页脚本失效。
+            // 改为携带全新时间戳参数真实导航：穿透缓存 + 全新 JS 环境，一次解决两个问题。
             try{localStorage.setItem("wb_app_code_ver",info.ver);}catch(e){}
-            document.open();document.write(html);document.close();
-          });})
+            location.replace(location.pathname+"?v="+Date.now());
+          })
           .catch(function(e){b.textContent="自动更新失败："+e.message+"（下次打开自动重试）";b.style.background="#dc2626";setTimeout(function(){b.remove();},8000);});
       })
       .catch(function(){});
