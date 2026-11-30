@@ -53,7 +53,7 @@ if(/share=1/.test(location.search)){(function(){
       </div>
       <div>
         <h1>业务交接档案</h1>
-        <p>新接入项目 · 代理商 / 运营商 / 专业公司归档</p>
+        <p><span id="projBadge" style="color:var(--muted,#6b7280);font-weight:400">最后更新 …</span> · 新接入项目 · 代理商 / 运营商 / 专业公司归档</p>
       </div>
     </div>
     <div class="toolbar">
@@ -1176,5 +1176,21 @@ function fmtAgg(n){return Number(n||0).toLocaleString("zh-CN");}
     <div class="agg-body" id="aggBody"><div class="empty">加载中…</div></div>
   </div>
 </div>
+
+<script>
+(function(){
+  function upd(){
+    const el=document.getElementById("projBadge");if(!el)return;
+    let t="";try{t=localStorage.getItem("wb_snap_time")||"";}catch(e){}
+    let tx=null;try{tx=JSON.parse(localStorage.getItem("wb_workdash_tx")||"null");}catch(e){}
+    const mt=(tx&&tx.meta&&tx.meta.time)||"";
+    let show=t||mt;
+    if(show){const dt=new Date(show);if(!isNaN(dt.getTime())){const pd=n=>n<10?("0"+n):(""+n);show=dt.getFullYear()+"/"+(dt.getMonth()+1)+"/"+dt.getDate()+" "+pd(dt.getHours())+":"+pd(dt.getMinutes())+":"+pd(dt.getSeconds());}}
+    el.textContent="最后更新 "+(show||"—");
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",upd);else upd();
+})();
+</script>
+
 </body>
 </html>
