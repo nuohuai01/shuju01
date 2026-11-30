@@ -6,7 +6,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.1";
+  var APP_VER="2026-11-30.6";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1394,9 +1394,13 @@ async function __silentCloudSync(){
     var localTx=null;try{localTx=JSON.parse(localStorage.getItem("wb_workdash_tx")||"null");}catch(e){}
     var lm=(localTx&&localTx.meta&&localTx.meta.time)||"";
     if(cloudT===lm||cloudT<lm)return;
+    try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
     try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
-    try{localStorage.setItem("wb_workdash_tx",JSON.stringify(d.tx));}catch(e){}
-    try{await __idbSet("wb_workdash_tx",d.tx);}catch(e){}
+    var __written=false;
+    try{localStorage.setItem("wb_workdash_tx",JSON.stringify(d.tx));__written=true;}catch(e){}
+    try{await __idbSet("wb_workdash_tx",d.tx);__written=true;}catch(e){}
+    if(!__written){return;}
+    try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
     setTimeout(function(){location.reload();},800);
   }catch(e){}
 }
