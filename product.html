@@ -343,6 +343,8 @@ if(/share=1/.test(location.search)){(function(){
       </div>
     </div>
     <div class="toolbar">
+      <!-- 2026-12-01.2 顶栏重排：同步云端并入 toolbar、置于缺品左侧；三页切换 tab 保持 header 右列 -->
+      <button class="btn sm" id="btnWbSync" style="padding:0 12px;min-height:34px;white-space:nowrap;">⟳ 同步云端</button>
       <button class="btn miss-btn" id="missBtn" onclick="openMiss()" title="电信/联通/移动 缺品省份优先级表（点击唤起）">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         缺品<span class="miss-badge" id="missBadge">0</span>
@@ -352,9 +354,6 @@ if(/share=1/.test(location.search)){(function(){
         <button class="btn sm" id="btnWide" onclick="setLayout('wide')">双列</button>
       </div>
     </div>
-    
-<!-- ===== 云端同步（与数据看板同源同机制：多源取数+智能载入+IndexedDB等待写入）===== -->
-<button class="btn sm" id="btnWbSync" style="padding:0 12px;min-height:34px;margin-right:8px;white-space:nowrap;">⟳ 同步云端</button>
 
     <nav class="tabs board-nav">
       <a class="tab" href="dashboard.html?v=" onclick="this.href=this.href.split('?')[0]+'?v='+Date.now();return goTab('dash')">数据看板</a>
@@ -1455,7 +1454,7 @@ setInterval(__silentCloudSync,300000);
       <button onclick="document.getElementById('txModal').style.display='none'" style="border:none;background:#f3f4f6;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;">关闭</button>
     </div>
     <div id="txmCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px;"></div>
-    <div style="font-size:13px;font-weight:700;margin:16px 0 6px;">渠道类型分析 <span style="font-weight:400;color:#6b7280;font-size:11.5px;">（本月订单量 · 占比 · 退订率 · 环比 · 双月迷你趋势）</span></div>
+    <div style="font-size:13px;font-weight:700;margin:16px 0 6px;">渠道类型分析 <span style="font-weight:400;color:#6b7280;font-size:11.5px;">（本月订单量 · 占比 · 退订率 · 环比 · 本月vs上月双折线）</span></div>
     <div id="txmTypes"></div>
     <div id="txmEmpty" style="display:none;color:#6b7280;font-size:13px;padding:14px 0;">暂无该供货方的交易数据。</div>
   </div>
@@ -1471,7 +1470,96 @@ setInterval(__silentCloudSync,300000);
     return null;
   }
   function fmt(n){return Number(n||0).toLocaleString("zh-CN",{maximumFractionDigits:0});}
-  function svgSpark(vals,color){if(!vals||vals.length<2)return "";const w=110,h=30,mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),rg=(mx-mn)||1;const pts=vals.map(function(v,i){return (i/(vals.length-1)*w).toFixed(1)+","+(h-3-((v-mn)/rg)*(h-6)).toFixed(1);}).join(" ");return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block"><polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';}
+  // ===== 2026-12-01.2 渠道映射（与 dashboard.html CHANNEL_TYPE_MAP 保持同份）=====
+  const CHANNEL_TYPE_MAP={
+  "WSPJ（不结算）":{type:"信息流",attr:"推广"},
+  "北京时代苍穹科技有限公司":{type:"信息流",attr:"推广"},
+  "北京泰迪未来科技股份有限公司":{type:"手机",attr:"固定"},
+  "北京有竹居网络技术有限公司":{type:"合作APP",attr:"固定"},
+  "北京圆璟科技有限公司":{type:"信息流",attr:"推广"},
+  "蜂助手股份有限公司":{type:"合作APP",attr:"固定"},
+  "广东森越互联网科技有限公司":{type:"信息流",attr:"推广"},
+  "广东天宸网络科技有限公司":{type:"手机",attr:"固定"},
+  "广州华粤共联科技有限公司":{type:"信息流",attr:"推广"},
+  "广州焕耀网络科技有限公司（广州白驹）":{type:"信息流",attr:"推广"},
+  "广州赢誉网络科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州倍力多网络科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州仓致网络科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州铖晗联科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州风沙科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州恒沛科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州济采采购有限公司":{type:"合作APP",attr:"固定"},
+  "杭州与鲤科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州自由行信息技术有限公司":{type:"信息流",attr:"推广"},
+  "杭州纵横通信股份有限公司":{type:"信息流",attr:"推广"},
+  "湖北国宜科技有限公司":{type:"信息流",attr:"推广"},
+  "江苏京东旭科信息技术有限公司":{type:"合作APP",attr:"固定"},
+  "九星青云（北京）科技有限公司":{type:"信息流",attr:"推广"},
+  "蚂蚁数智信息技术(上海)有限公司":{type:"头部APP",attr:"固定"},
+  "南京欣网互联网络科技有限公司":{type:"信息流",attr:"推广"},
+  "三星（中国）投资有限公司":{type:"手机",attr:"固定"},
+  "厦门众联流量果科技有限公司":{type:"信息流",attr:"推广"},
+  "上海聚杰网络科技有限公司":{type:"其他",attr:"固定"},
+  "深圳市欢太数字科技有限公司":{type:"手机",attr:"固定"},
+  "深圳市汇通飞胜科技有限公司":{type:"信息流",attr:"推广"},
+  "深圳市七城市网络科技有限公司":{type:"信息流",attr:"推广"},
+  "四川橙色魔力科技有限公司":{type:"信息流",attr:"推广"},
+  "天翼电子商务有限公司上海分公司":{type:"合作APP",attr:"固定"},
+  "长沙市凯萨信息科技有限公司":{type:"信息流",attr:"推广"},
+  "浙江阿里巴巴通信技术有限公司":{type:"合作APP",attr:"固定"},
+  "浙江展博互联科技有限公司":{type:"手机",attr:"固定"},
+  "中国电信股份有限公司":{type:"合作APP",attr:"固定"},
+  "珠海骏伯网络科技有限公司":{type:"信息流",attr:"推广"},
+  "成都蓝色雨科技有限公司":{type:"信息流",attr:"推广"},
+  "北京泰迪熊移动科技有限公司":{type:"手机",attr:"固定"},
+  "合肥擎霄智联信息技术有限公司":{type:"信息流",attr:"推广"},
+  "快付（厦门）信息技术有限公司":{type:"信息流",attr:"推广"},
+  "北京高阳捷迅信息技术有限公司":{type:"头部APP",attr:"固定"},
+  "扬媒科技（广东）有限公司":{type:"信息流",attr:"推广"},
+  "南京新游科技有限公司":{type:"信息流",attr:"推广"},
+  "深圳市东信时代信息技术有限公司":{type:"信息流",attr:"推广"},
+  "深圳速通互联科技有限公司":{type:"信息流",attr:"推广"},
+  "厦门西甲纹科技有限公司":{type:"信息流",attr:"推广"},
+  "湖南阅享信息科技有限公司":{type:"信息流",attr:"推广"},
+  "广州华兆贸易有限公司":{type:"信息流",attr:"推广"},
+  "杭州大嘴猴科技有限公司":{type:"信息流",attr:"推广"},
+  "湖南灵思网络科技有限公司":{type:"信息流",attr:"推广"},
+  "深圳市趣通智联技术有限公司":{type:"信息流",attr:"推广"},
+  "湖北星图互联科技有限公司":{type:"信息流",attr:"推广"},
+  "湖南奇点引擎科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州今领信息科技有限公司":{type:"信息流",attr:"推广"},
+  "北京晟旺鑫信息技术有限公司":{type:"信息流",attr:"推广"},
+  "小米科技责任有限公司":{type:"手机",attr:"固定"},
+  "广州昇扬科技有限公司":{type:"信息流",attr:"推广"},
+  "成都甜尖尖科技有限公司":{type:"信息流",attr:"推广"},
+  "杭州逸韵科技有限公司":{type:"信息流",attr:"推广"},
+  "海南鲲鹏图南文化科技有限公司":{type:"信息流",attr:"推广"},
+  "oppo":{type:"手机",attr:"固定"},
+  "oppo手机":{type:"手机",attr:"固定"}
+  };
+  // 2026-12-01.2 渠道归属口径：本机映射优先，其次内置表；均未命中→未识别渠道方
+  function __chanType(party){ if(!party)return null; try{ const u=JSON.parse(localStorage.getItem("wb_workdash_chanmap")||"{}")[party]; if(u&&u.type)return u.type; }catch(e){} return (CHANNEL_TYPE_MAP[party]||{}).type||null; }
+  // 2026-12-01.2 状态口径（与 dashboard classifyStatus 同份）：仅成功类计入，成功后退订额外计退订
+  function __classifyStatus(s){ if(!s)return{dev:false,unsub:false}; const t=String(s).trim(); const isSuccess=/(成功)/.test(t)&&!/预提交|失败|取消|撤销|异常|已退/.test(t); if(!isSuccess)return{dev:false,unsub:false}; if(/退订/.test(t))return{dev:true,unsub:true}; return{dev:true,unsub:false}; }
+  // 2026-12-01.2 弹窗 mini 折线：本月实线 + 上月虚线双序列，各点带悬停提示（日期+数值）
+  function svgSpark(cur,prev,curLabel,prevLabel,color){
+    if((!cur||cur.length<2)&&(!prev||prev.length<2))return "";
+    const w=150,h=40,pad=4;
+    const all=(cur||[]).concat(prev||[]).filter(v=>typeof v==="number");
+    if(!all.length)return "";
+    const mn=Math.min.apply(null,all),mx=Math.max.apply(null,all),rg=(mx-mn)||1;
+    const n=Math.max((cur||[]).length,(prev||[]).length);
+    const X=i=>(pad+(i/(Math.max(n,2)-1))*(w-2*pad)).toFixed(1);
+    const Y=v=>(h-pad-3-((v-mn)/rg)*(h-2*pad-6)).toFixed(1);
+    let s='<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block">';
+    if(prev&&prev.length>1){const pp=prev.map(function(v,i){return X(i)+","+Y(v);}).join(" ");s+='<polyline points="'+pp+'" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 2"/>';}
+    if(cur&&cur.length>1){const cp=cur.map(function(v,i){return X(i)+","+Y(v);}).join(" ");s+='<polyline points="'+cp+'" fill="none" stroke="'+color+'" stroke-width="1.8"/>';}
+    // 悬停热区：透明大圆 + <title> 提示（纯 SVG，零依赖）
+    (cur||[]).forEach(function(v,i){ if(typeof v!=="number")return; s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="9" fill="transparent" style="pointer-events:all"><title>'+(curLabel||"本月")+' D'+(i+1)+'：'+fmt(v)+'</title></circle>'; });
+    (prev||[]).forEach(function(v,i){ if(typeof v!=="number")return; s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="9" fill="transparent" style="pointer-events:all"><title>'+(prevLabel||"上月")+' D'+(i+1)+'：'+fmt(v)+'</title></circle>'; });
+    s+='</svg>';
+    return s;
+  }
   function svgBars(a,b,la,lb){const mx=Math.max(a,b)||1;return '<svg width="110" height="34" viewBox="0 0 110 34" style="display:block"><rect x="18" y="'+(34-4-(a/mx)*26)+'" width="30" height="'+Math.max((a/mx)*26,1)+'" fill="#94a3b8"/><text x="33" y="'+(34-8-(a/mx)*26)+'" font-size="8" text-anchor="middle" fill="#64748b">'+fmt(a)+'</text><rect x="62" y="'+(34-4-(b/mx)*26)+'" width="30" height="'+Math.max((b/mx)*26,1)+'" fill="#4f46e5"/><text x="77" y="'+(34-8-(b/mx)*26)+'" font-size="8" text-anchor="middle" fill="#4f46e5">'+fmt(b)+'</text><text x="33" y="32" font-size="7.5" text-anchor="middle" fill="#94a3b8">'+la+'</text><text x="77" y="32" font-size="7.5" text-anchor="middle" fill="#4f46e5">'+lb+'</text></svg>';}
   window.showTxModal=async function(sup,prodName,ifid){
     const modal=document.getElementById("txModal");
@@ -1491,28 +1579,36 @@ setInterval(__silentCloudSync,300000);
     const cur=sum(curDays,supDay),prev=sum(prevM?days.filter(function(d){return d.slice(0,7)===prevM;}):[],supDay);
     const rate=cur.md?cur.un/cur.md*100:0,prevRate=prev.md?prev.un/prev.md*100:0;
     const sparkSeries=k=>curDays.map(function(d){return (supDay[d]||{})[k]||0;});
-    const hbTxt=v=>(v>=0?"▲":"▼")+Math.abs(v).toFixed(1)+"%";
-    function card(title,val,extra,vals,color){return '<div style="background:#eef2ff;border-radius:10px;padding:10px 12px;"><div style="font-size:11.5px;color:#6b7280;">'+title+'</div><div style="font-size:19px;font-weight:700;margin:2px 0;">'+val+'</div><div style="font-size:11px;color:#6b7280;">'+extra+'</div><div style="margin-top:4px;">'+svgSpark(vals,color)+'</div></div>';}
+    const prevDays=prevM?days.filter(function(d){return d.slice(0,7)===prevM;}):[];
+    const prevSeries=k=>prevDays.map(function(d){return (supDay[d]||{})[k]||0;});
+    // 2026-12-01.2 环比着色：涨▲红、跌▼绿（与主看板口径一致）；无上月数据时显示"— 无上月数据"
+    function hbHtml(v,unit){ if(!prevM)return '<span style="color:#6b7280;">— 无上月数据</span>'; const up=v>=0; return '<span style="color:'+(up?"#dc2626":"#16a34a")+';font-weight:600;">'+(up?"▲":"▼")+Math.abs(v).toFixed(1)+(unit||"%")+'</span>'; }
+    function card(title,val,extraHTML,curV,prevV,color){return '<div style="background:#eef2ff;border-radius:10px;padding:10px 12px;"><div style="font-size:11.5px;color:#6b7280;">'+title+'</div><div style="font-size:19px;font-weight:700;margin:2px 0;">'+val+'</div><div style="font-size:11px;color:#6b7280;">环比 '+extraHTML+'</div><div style="margin-top:4px;">'+svgSpark(curV,prevV,curM,prevM||"上月",color)+'</div></div>';}
     const devHb=prev.dev?(cur.dev/prev.dev-1)*100:0;
-    const mdHb=prev.md?(cur.md/prev.md-1)*100:0;
     const unHb=prev.un?(cur.un/prev.un-1)*100:0;
     const rtHb=rate-prevRate;
+    // 2026-12-01.2 卡片三张：删「月订购单量」（与发展订单量逐日恒等，重复无信息量）
     document.getElementById("txmCards").innerHTML=
-      card("发展订单量（"+curM+"）",fmt(cur.dev)+" 笔","环比 "+hbTxt(devHb),sparkSeries("dev"),"#4f46e5")+
-      card("月订购单量（"+curM+"）",fmt(cur.md)+" 笔","环比 "+hbTxt(mdHb),sparkSeries("monthDev"),"#4f46e5")+
-      card("退订数（"+curM+"）",fmt(cur.un)+" 笔","环比 "+hbTxt(unHb),sparkSeries("unsub"),"#dc2626")+
-      card("月包退订率","<span style=\"color:"+(rate>=35?"#dc2626":(rate>=25?"#d97706":"#059669"))+"\">"+rate.toFixed(2)+"%</span>","环比 "+(rtHb>=0?"▲":"▼")+Math.abs(rtHb).toFixed(1)+"pp",sparkSeries("monthDev"),"#dc2626");
-    const tsd=(tx.typeSupDay||{})[sup]||{};
+      card("发展订单量（"+curM+"）",fmt(cur.dev)+" 笔",hbHtml(devHb),sparkSeries("dev"),prevSeries("dev"),"#4f46e5")+
+      card("退订数（"+curM+"）",fmt(cur.un)+" 笔",hbHtml(unHb),sparkSeries("unsub"),prevSeries("unsub"),"#dc2626")+
+      card("月包退订率","<span style=\"color:"+(rate>=35?"#dc2626":(rate>=25?"#d97706":"#059669"))+"\">"+rate.toFixed(2)+"%</span>",hbHtml(rtHb,"pp"),sparkSeries("unsub"),prevSeries("unsub"),"#d97706");
+    // ===== 2026-12-01.2 渠道类型分析：改用 partySupDay 实时归型 =====
+    // 旧实现读导入时的旧聚合 typeSupDay[sup]，导入后补的渠道映射不会反映；现按当前映射实时分桶。
+    const psd=(tx.partySupDay||{})||{};
     const rows=[];
-    for(const tp in tsd){
-      const sd=tsd[tp]||{};
+    for(const party in psd){
+      const spMap=psd[party]||{};
+      const sd=spMap[sup]||{};
+      if(!Object.keys(sd).length)continue;
       const cDays=days.filter(function(d){return d.slice(0,7)===curM;});
       let cm=0,cu=0;cDays.forEach(function(d){const c2=sd[d]||{};cm+=c2.monthDev||0;cu+=c2.unsub||0;});
-      let pm=0,pu=0;if(prevM)days.filter(function(d){return d.slice(0,7)===prevM;}).forEach(function(d){const c2=sd[d]||{};pm+=c2.monthDev||0;pu+=c2.unsub||0;});
-      if(cm<=0&&cu<=0)continue;
+      let pm=0,pu=0;if(prevM)prevDays.forEach(function(d){const c2=sd[d]||{};pm+=c2.monthDev||0;pu+=c2.unsub||0;});
+      if(cm<=0&&cu<=0&&pm<=0&&pu<=0)continue;
       const series=cDays.map(function(d){return (sd[d]||{}).monthDev||0;});
+      const pSeries=prevDays.map(function(d){return (sd[d]||{}).monthDev||0;});
       const hb=pm?(cm/pm-1)*100:0;
-      rows.push({tp:tp,cm:cm,cu:cu,rt:cm?cu/cm*100:0,hb:hb,series:series});
+      const tp=__chanType(party)||"未识别渠道方";
+      rows.push({tp:tp,party:party,cm:cm,cu:cu,rt:cm?cu/cm*100:0,hb:hb,pm:pm,pu:pu,series:series,pSeries:pSeries});
     }
     rows.sort(function(a,b){return b.cm-a.cm;});
     const tot=rows.reduce(function(s2,r){return s2+r.cm;},0);
@@ -1520,8 +1616,7 @@ setInterval(__silentCloudSync,300000);
     if(!rows.length){tRowsEl.innerHTML='<div style="color:#6b7280;font-size:13px;">本月无渠道类型明细</div>';}
     else{
       tRowsEl.innerHTML=rows.map(function(r){
-        const hb=r.hb>=0?"▲":"▼";
-        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+hb+Math.abs(r.hb).toFixed(1)+'%</div><div style="margin-left:auto;">'+svgSpark(r.series,"#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;" title="'+r.party+'">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+(prevM?((r.hb>=0?"▲":"▼")+Math.abs(r.hb).toFixed(1)+"%"):"—")+'</div><div style="margin-left:auto;">'+svgSpark(r.series,r.pSeries,curM,prevM||"上月","#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
       }).join("");
     }
   };
