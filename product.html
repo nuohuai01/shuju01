@@ -2,11 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-11-30.7";
+  var APP_VER="2026-12-01.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1304,17 +1305,20 @@ missInit();
       __setB("⟳ 拉取云端数据…");
       var t=Date.now();
       var sources=[
-        async function(){
-          var r1=await fetch("https://api.github.com/repos/"+REPO+"/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
-          if(!r1.ok)throw new Error("meta HTTP "+r1.status);
-          var m=await r1.json();
-          var r2=await fetch("https://api.github.com/repos/"+REPO+"/git/blobs/"+m.sha+"?t="+t,{cache:"no-store"});
-          if(!r2.ok)throw new Error("blob HTTP "+r2.status);
-          var b=await r2.json();
-          return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
-        },
-        async function(){var r=await fetch("snapshot-v2.json?t="+t,{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();},
-        async function(){var r=await fetch("https://raw.githubusercontent.com/"+REPO+"/main/snapshot-v2.json?t="+t,{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();}
+      async function(){ // Pages 同源快照（首选）
+        var r=await fetch("snapshot-v2.json?t="+t,{cache:"no-store"});
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        return await r.json();
+      },
+      async function(){ // Contents API 回退：metadata→blob
+        var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
+        if(!r1.ok)throw new Error("meta HTTP "+r1.status);
+        var m=await r1.json();
+        var r2=await fetch("https://api.github.com/repos/nuohuai01/shuju01/git/blobs/"+m.sha+"?t="+t,{cache:"no-store"});
+        if(!r2.ok)throw new Error("blob HTTP "+r2.status);
+        var b=await r2.json();
+        return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
+      }
       ];
       var d=null,bestTime="";
       var rs=await Promise.allSettled(sources.map(function(f){return f();}));
@@ -1326,16 +1330,21 @@ missInit();
       if(!d)throw new Error("所有数据源均不可达");
       if(d&&d.enc){
         var pwd=localStorage.getItem(__PWDK)||"";
-        if(!pwd){
+        const __fail=function(){
           __syncing=false;
+          try{const b=document.getElementById("btnWbSync");if(b){b.textContent="⟳ 同步云端";b.disabled=false;}}catch(e){}
+          try{const el=document.getElementById("prodBadge");if(el)el.textContent="同步失败";}catch(e){}
+        };
+        if(!pwd){
+          __fail();
           pwd=prompt("该快照已加密，请输入快照口令：")||"";
           if(!pwd)return;
           try{localStorage.setItem(__PWDK,pwd);}catch(e){}
           return __wbLoadFromCloud();
         }
         try{d=await __snapDecrypt(d,pwd);}catch(e){
-          __syncing=false;
-          __log("解密失败：口令错误或快照损坏（本机数据未被修改）");
+          __fail();
+          try{__log("解密失败：口令错误或快照损坏（本机数据未被修改）");}catch(e2){}
           return;
         }
       }
@@ -1373,7 +1382,9 @@ missInit();
       }
       await applyCloud();
     }catch(err){
-      __syncing=false;__setB("载入云端");
+      __syncing=false;
+      try{const b=document.getElementById("btnWbSync");if(b){b.textContent="⟳ 同步云端";b.disabled=false;}}catch(e){}
+      try{const el=document.getElementById("prodBadge");if(el)el.textContent="同步失败";}catch(e){}
       __log("载入失败："+(err&&err.message||err));
     }
   }
@@ -1383,7 +1394,12 @@ async function __silentCloudSync(){
     var __pwd=localStorage.getItem("snap_pwd")||"";if(!__pwd)return;
     var t=Date.now();
     var sources=[
-      async function(){
+      async function(){ // Pages 同源快照（首选）
+        var r=await fetch("snapshot-v2.json?t="+t,{cache:"no-store"});
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        return await r.json();
+      },
+      async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
         if(!r1.ok)throw new Error("meta HTTP "+r1.status);
         var m=await r1.json();
@@ -1391,8 +1407,7 @@ async function __silentCloudSync(){
         if(!r2.ok)throw new Error("blob HTTP "+r2.status);
         var b=await r2.json();
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
-      },
-      async function(){var r=await fetch("snapshot-v2.json?t="+t,{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();}
+      }
     ];
     var d=null,bestTime="";
     var rs=await Promise.allSettled(sources.map(function(f){return f();}));
