@@ -3,32 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="icon" href="data:,">
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-01.1";
+  var APP_VER="2026-12-01.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
     if(typeof fetch!=="function")return; // jsdom/旧环境守卫
-    fetch("version.json?t="+Date.now(),{cache:"no-store"}) // 2026-11-30：同源静态文件，不走 Contents API
+    // 2026-12-01.2 修复：version.json 是同源纯 JSON、没有 content 字段——旧 atob 解码必然抛错，版本检查自 11-30 起从未成功过。
+    // 自更新也不再经 api.github.com Contents（匿名限额 403 隐患）：检测到新版本后直接带全新时间戳导航拉同源最新页面。
+    fetch("version.json?t="+Date.now(),{cache:"no-store"})
       .then(function(r){if(!r.ok)throw 0;return r.json();})
-      .then(function(j){
-        var info=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
+      .then(function(info){
         if(!info.ver||info.ver===APP_VER)return;
         var b=document.createElement("div");
         b.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#4f46e5;color:#fff;padding:10px 16px;font-size:14px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25);";
         b.textContent="⟳ 页面自动更新中（"+info.ver+"）…";
         (document.body||document.documentElement).appendChild(b);
-        fetch("https://api.github.com/repos/"+REPO+"/contents/"+SELF+"?t="+Date.now(),{cache:"no-store"})
-          .then(function(r){return r.json();})
-          .then(function(m){
-            // 2026-11-30.4 修复：document.write 会在旧全局作用域里执行新代码，顶层 const/let 与旧声明冲突（Identifier already declared）导致整页脚本失效。
-            // 改为携带全新时间戳参数真实导航：穿透缓存 + 全新 JS 环境，一次解决两个问题。
-            try{localStorage.setItem("wb_app_code_ver",info.ver);}catch(e){}
-            location.replace(location.pathname+"?v="+Date.now());
-          })
-          .catch(function(e){b.textContent="自动更新失败："+e.message+"（下次打开自动重试）";b.style.background="#dc2626";setTimeout(function(){b.remove();},8000);});
+        try{localStorage.setItem("wb_app_code_ver",info.ver);}catch(e){}
+        location.replace(location.pathname+"?v="+Date.now());
       })
       .catch(function(){
         try{if(window.showToast)showToast("同步失败：版本检查未完成（本地数据不受影响）","err",5000);}catch(e){}
@@ -1112,13 +1107,11 @@ async function silentCloudSync(){
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
     ];
+    // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
     var d=null,bestTime="";
-    var rs=await Promise.allSettled(sources.map(function(f){return f();}));
-    rs.forEach(function(res){
-      if(res.status==="fulfilled"&&res.value&&res.value.time&&res.value._export){
-        if(res.value.time>bestTime){bestTime=res.value.time;d=res.value;}
-      }
-    });
+    try{ d=await sources[0](); }catch(e){ d=null; }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    bestTime=(d&&d.time)||"";
     if(!d||!d.tx||!d.tx.meta)return;
     var cloudT=d.tx.meta.time||"";
     var localTx=getTx();
@@ -1163,13 +1156,11 @@ async function loadFromCloud(){
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
     ];
+    // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
     var d=null,bestTime="";
-    var rs=await Promise.allSettled(sources.map(function(f){return f();}));
-    rs.forEach(function(res){
-      if(res.status==="fulfilled"&&res.value&&res.value.time&&res.value._export){
-        if(res.value.time>bestTime){bestTime=res.value.time;d=res.value;}
-      }
-    });
+    try{ d=await sources[0](); }catch(e){ d=null; }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    bestTime=(d&&d.time)||"";
     if(!d)throw new Error("所有数据源均不可达");
     try{p2log("多源取数完成 bestTime="+bestTime);}catch(e){}
     if(d&&d.enc){
@@ -1362,6 +1353,10 @@ function wbCfmCancel(){const m=document.getElementById("wbCfmMask");if(m)m.class
 const uid=()=>Date.now()+"_"+Math.random().toString(36).slice(2,7);
 
 let tasks=load(KT,[]), metrics=load(KM,[]), reports=load(KR,[]);
+// 2026-12-01.2 修复：演示数据迁移（seed:true）原先写在 seed() 内部，而 seed() 仅当任务/指标/报告全空时才执行，
+// 有历史演示数据时永远不触发——死代码。移到初始化路径，无论存储状态每次加载都过滤一遍（任务与指标都含 seed 标记）。
+{ const _n=tasks.length; tasks=tasks.filter(t=>!t.seed); if(tasks.length!==_n)save(KT,tasks); }
+{ const _m=metrics.length; metrics=metrics.filter(m=>!m.seed); if(metrics.length!==_m)save(KM,metrics); }
 // 迁移：移除用户不再需要的旧关键指标标签
 const OLD_METRIC_NAMES=["销售额","新客数","转化率","发展订单","整体退订率"];
 { const _b=metrics.length; metrics=metrics.filter(m=>!OLD_METRIC_NAMES.includes(m.name)); if(metrics.length!==_b)save(KM,metrics); }
@@ -1420,14 +1415,6 @@ function seed(){
   tasks.forEach((tk,i)=>{ tk.created=new Date(Date.now()-(tasks.length-i)*60000).toISOString(); });
   seedMetrics();
   reports=[];
-
-
-// 2026-11-30 迁移：清除历史演示任务（seed:true 标记）
-try{
-  const arr0=JSON.parse(localStorage.getItem(KT)||"[]");
-  const filtered0=arr0.filter(t=>!t.seed);
-  if(filtered0.length!==arr0.length){localStorage.setItem(KT,JSON.stringify(filtered0));tasks=filtered0;}
-}catch(e){}
   save(KT,tasks);save(KM,metrics);save(KR,reports);
 }
 if(tasks.length===0&&metrics.length===0&&reports.length===0){seed();}
