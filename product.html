@@ -7,29 +7,23 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-01.1";
+  var APP_VER="2026-12-01.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
     if(typeof fetch!=="function")return; // jsdom/旧环境守卫
-    fetch("https://api.github.com/repos/"+REPO+"/contents/version.json?t="+Date.now(),{cache:"no-store"})
+    // 2026-12-01.2：版本检查改同源静态 version.json（纯 JSON，不再经 api.github.com Contents——匿名限额 403 隐患）；
+    // 检测到新版本后直接带全新时间戳导航拉同源最新页面（原先经 Contents 拉元数据但结果未用，白耗一次限额）。
+    fetch("version.json?t="+Date.now(),{cache:"no-store"})
       .then(function(r){if(!r.ok)throw 0;return r.json();})
-      .then(function(j){
-        var info=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
+      .then(function(info){
         if(!info.ver||info.ver===APP_VER)return;
         var b=document.createElement("div");
         b.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#4f46e5;color:#fff;padding:10px 16px;font-size:14px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25);";
         b.textContent="⟳ 页面自动更新中（"+info.ver+"）…";
         (document.body||document.documentElement).appendChild(b);
-        fetch("https://api.github.com/repos/"+REPO+"/contents/"+SELF+"?t="+Date.now(),{cache:"no-store"})
-          .then(function(r){return r.json();})
-          .then(function(m){
-            // 2026-11-30.4 修复：document.write 会在旧全局作用域里执行新代码，顶层 const/let 与旧声明冲突（Identifier already declared）导致整页脚本失效。
-            // 改为携带全新时间戳参数真实导航：穿透缓存 + 全新 JS 环境，一次解决两个问题。
-            try{localStorage.setItem("wb_app_code_ver",info.ver);}catch(e){}
-            location.replace(location.pathname+"?v="+Date.now());
-          })
-          .catch(function(e){b.textContent="自动更新失败："+e.message+"（下次打开自动重试）";b.style.background="#dc2626";setTimeout(function(){b.remove();},8000);});
+        try{localStorage.setItem("wb_app_code_ver",info.ver);}catch(e){}
+        location.replace(location.pathname+"?v="+Date.now());
       })
       .catch(function(){});
   }
@@ -1320,13 +1314,11 @@ missInit();
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
       ];
+      // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
       var d=null,bestTime="";
-      var rs=await Promise.allSettled(sources.map(function(f){return f();}));
-      rs.forEach(function(res){
-        if(res.status==="fulfilled"&&res.value&&res.value.time&&res.value._export){
-          if(res.value.time>bestTime){bestTime=res.value.time;d=res.value;}
-        }
-      });
+      try{ d=await sources[0](); }catch(e){ d=null; }
+      if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+      bestTime=(d&&d.time)||"";
       if(!d)throw new Error("所有数据源均不可达");
       if(d&&d.enc){
         var pwd=localStorage.getItem(__PWDK)||"";
@@ -1409,13 +1401,11 @@ async function __silentCloudSync(){
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
     ];
+    // 2026-12-01.2 修复：改串行同源优先（原先 allSettled 并行等最慢源）
     var d=null,bestTime="";
-    var rs=await Promise.allSettled(sources.map(function(f){return f();}));
-    rs.forEach(function(res){
-      if(res.status==="fulfilled"&&res.value&&res.value.time&&res.value._export){
-        if(res.value.time>bestTime){bestTime=res.value.time;d=res.value;}
-      }
-    });
+    try{ d=await sources[0](); }catch(e){ d=null; }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    bestTime=(d&&d.time)||"";
     if(!d||!d.tx||!d.tx.meta)return;
     var cloudT=d.tx.meta.time||"";
     var localTx=null;try{localTx=JSON.parse(localStorage.getItem("wb_workdash_tx")||"null");}catch(e){}
