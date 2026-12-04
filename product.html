@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-01.2";
+  var APP_VER="2026-12-04.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1405,9 +1405,13 @@ async function __silentCloudSync(){
     try{ d=await sources[0](); }catch(e){ d=null; }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
     bestTime=(d&&d.time)||"";
+    // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
+    // 自动同步对加密快照从未生效（主看板同名函数已同步修复）。改为：先用本机已存口令解密再比对（与「同步云端」按钮同口径）；解密失败则静默退出。
+    if(d&&d.enc){ try{ d=await __snapDecrypt(d,__pwd); }catch(eDec){ return; } }
     if(!d||!d.tx||!d.tx.meta)return;
     var cloudT=d.tx.meta.time||"";
     var localTx=null;try{localTx=JSON.parse(localStorage.getItem("wb_workdash_tx")||"null");}catch(e){}
+    if(!localTx){try{localTx=(await __idbGet(__KTX))||null;}catch(e){}} // 2026-12-02.1：大 tx 常驻 IndexedDB（localStorage 副本会被迁移清理），否则比对恒判「云端更新」
     var lm=(localTx&&localTx.meta&&localTx.meta.time)||"";
     if(cloudT===lm||cloudT<lm)return;
     try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
@@ -1535,7 +1539,15 @@ setInterval(__silentCloudSync,300000);
   "杭州逸韵科技有限公司":{type:"信息流",attr:"推广"},
   "海南鲲鹏图南文化科技有限公司":{type:"信息流",attr:"推广"},
   "oppo":{type:"手机",attr:"固定"},
-  "oppo手机":{type:"手机",attr:"固定"}
+  "oppo手机":{type:"手机",attr:"固定"},
+  "OPPO":{type:"手机",attr:"固定"},
+  "vivo":{type:"手机",attr:"固定"},
+  "华兆":{type:"信息流",attr:"推广"},
+  "众联":{type:"信息流",attr:"推广"},
+  "展博":{type:"手机",attr:"固定"},
+  "西甲纹":{type:"信息流",attr:"推广"},
+  "抖音":{type:"信息流",attr:"推广"},
+  "充流量":{type:"头部APP",attr:"固定"}
   };
   // 2026-12-01.2 渠道归属口径：本机映射优先，其次内置表；均未命中→未识别渠道方
   function __chanType(party){ if(!party)return null; try{ const u=JSON.parse(localStorage.getItem("wb_workdash_chanmap")||"{}")[party]; if(u&&u.type)return u.type; }catch(e){} return (CHANNEL_TYPE_MAP[party]||{}).type||null; }
@@ -1616,7 +1628,8 @@ setInterval(__silentCloudSync,300000);
     if(!rows.length){tRowsEl.innerHTML='<div style="color:#6b7280;font-size:13px;">本月无渠道类型明细</div>';}
     else{
       tRowsEl.innerHTML=rows.map(function(r){
-        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:110px;font-size:12.5px;font-weight:600;" title="'+r.party+'">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:56px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:70px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+(prevM?((r.hb>=0?"▲":"▼")+Math.abs(r.hb).toFixed(1)+"%"):"—")+'</div><div style="margin-left:auto;">'+svgSpark(r.series,r.pSeries,curM,prevM||"上月","#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
+        // 2026-12-02.2：行标签改为「渠道名 + 类型小标签」——原只显示渠道类型（信息流/手机/…），同类型多行分不清是哪家渠道（悬停才有全名）；现在直接展示渠道名，类型退为胶囊小标签
+      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:165px;max-width:200px;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+r.party+'">'+r.party+'</div><div style="min-width:56px;text-align:center;font-size:10.5px;font-weight:600;color:#4f46e5;background:#eef2ff;border-radius:999px;padding:2px 8px;white-space:nowrap;">'+r.tp+'</div><div style="min-width:86px;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:48px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:64px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+(prevM?((r.hb>=0?"▲":"▼")+Math.abs(r.hb).toFixed(1)+"%"):"—")+'</div><div style="margin-left:auto;">'+svgSpark(r.series,r.pSeries,curM,prevM||"上月","#4f46e5")+'</div><div>'+svgBars(r.pm||0,r.cm,prevM||"上月",curM)+'</div></div>';
       }).join("");
     }
   };
