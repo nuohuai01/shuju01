@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-04.2";
+  var APP_VER="2026-12-04.3";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -498,7 +498,6 @@
   #kpiTableTitle{order:10;} #txKpiTableWrapReal{order:11;}
   #txMainSec>.sec-duo{order:7;}
   #txTrendTitle{order:8;} #txMainSec>.trend-row{order:9;}
-  #txMonthlyTitle{order:20;} #txMonthlyWrap{order:21;}
   #txSup{order:30;} #txProd{order:31;} #txDistSec{order:32;}
 
   .ring-box{display:flex;flex-direction:column;align-items:center;min-width:0;}
@@ -704,8 +703,6 @@ if(/share=1/.test(location.search)){(function(){
     </div>
     <div class="sec-title" id="kpiTableTitle">各机构当月发展订单量及环比</div>
     <div class="table-wrap no-scroll" id="txKpiTableWrapReal"><table class="tx-table" id="kpiTable"></table></div>
-    <div class="sec-title" id="txMonthlyTitle">月度汇总（发展订单量 · 月包退订率 · 月环比）</div>
-    <div class="table-wrap no-scroll" id="txMonthlyWrap"><table class="tx-table" id="monthlyTable"></table></div>
 
     <div class="sec" id="txSup">
       <div class="sec-title collapsible" onclick="toggleSec('txSup')"><span class="chev">▾</span><span id="txSupTitleText">供货方分析（发展订单数 + 环比 + 月包退订数 + 月包退订率）</span></div>
@@ -985,7 +982,10 @@ const CHANNEL_TYPE_MAP={
   "展博":{type:"手机",attr:"固定"},
   "西甲纹":{type:"信息流",attr:"推广"},
   "抖音":{type:"信息流",attr:"推广"},
-  "充流量":{type:"头部APP",attr:"固定"}
+  "充流量":{type:"头部APP",attr:"固定"},
+  "小米":{type:"手机",attr:"固定"},
+  "手淘":{type:"头部APP",attr:"固定"},
+  "致柔":{type:"信息流",attr:"推广"}
 };
 const CHAN_TYPES=["信息流","手机","头部APP","合作APP","其他"];
 const CHAN_ATTRS=["推广","固定"];
@@ -1744,45 +1744,7 @@ function renderMetrics(){
   var rateHCls=rateH===null?'flat':(rateH>=0?'up':'down');  /* 退订率涨=差=红，跌=好=绿 */
   return `<tr class="${supHit(r.sp)?'sup-hit':''}"><td class="nm" title="${esc(r.sp)}">${archiveLink(r.sp,short)}</td><td>${trendBarsSVG(r.t7)}</td><td class="${r.wk==null?'flat':(r.wk>=0?'up':'down')}">${r.wk==null?'—':(r.wk>=0?'▲ +':'▼ ')+Math.abs(r.wk).toFixed(1)+'%'}</td><td>${fmt(r.dev)}</td><td class="rate">${pct.toFixed(2)}%</td><td class="${hbCls}">${hbTxt}</td><td>${fmt(r.unsub)}</td><td class="rate" style="color:${rc}">${r.rate.toFixed(2)}%</td><td class="${rateHCls}">${rateHTxt}</td></tr>`;}).join("")+`</tbody>`;
 }
-function renderMonthly(){
-  const box=document.getElementById("monthlyTable");
-  if(!box)return;
-  const _tx=getTx();
-  // 【口径统一】月度汇总与 KPI 卡 / 机构表 / 环形图同源：一律读交易明细 supplierDay，
-  // 不再读 wb_workdash_metrics 里 source=tx 的日志快照。
-  // 原因：日志是「导入当天」写入的定值快照，若某段日期后续未被重新导入（如月初整理版只含增量），
-  // 旧值会永久滞留在日志中，导致月度表与 KPI 出现同日不同率（曾观测到 9 月 9.59% vs 18.64%）。
-  // 明细层 merge2D 按天覆盖，重新导入即自动追平，是唯一权威源。
-  if(!_tx||!_tx.supplierDay||Object.keys(_tx.supplierDay).length===0){
-    box.innerHTML='<div class="empty">上传交易数据后，这里按月份汇总发展订单量与退订率，并计算月环比。</div>';
-    return;
-  }
-  const M={};
-  for(const sp in _tx.supplierDay){
-    if(supFocus&&!supHit(sp))continue;
-    for(const d in _tx.supplierDay[sp]){
-      if(!inScope(d))continue;
-      const c=_tx.supplierDay[sp][d],ym=d.slice(0,7);
-      M[ym]=M[ym]||{dev:0,monthDev:0,unsub:0};
-      M[ym].dev+=c.dev||0;M[ym].monthDev+=c.monthDev||0;M[ym].unsub+=c.unsub||0;
-    }
-  }
-  const yms=Object.keys(M).sort();
-  if(yms.length===0){box.innerHTML='<div class="empty">'+(supFocus?'该机构在此时间范围暂无月度数据':'该时间范围暂无月度数据')+'</div>';return;}
-  const rateOf=o=>o.monthDev>0?o.unsub/o.monthDev*100:0;
-  const hb=(v,prev,invert)=>{
-    if(prev===undefined||prev===0||isNaN(prev))return '<td>—</td>';
-    const d=v-prev,p=d/prev*100,up=d>=0,good=invert?!up:up;
-    return `<td class="${good?'mup':'mdown'}">${up?'▲':'▼'} ${Math.abs(p).toFixed(1)}%</td>`;
-  };
-  let rows="";
-  yms.forEach((ym,i)=>{
-    const o=M[ym],rate=rateOf(o),prev=yms[i-1]!==undefined?M[yms[i-1]]:undefined;
-    const prevRate=prev!==undefined?rateOf(prev):undefined;
-    rows+=`<tr><td class="nm">${ym}</td><td>${fmt(o.dev)}</td>${hb(o.dev,prev&&prev.dev,true)}<td>${fmt(o.unsub)}</td><td class="rate">${rate.toFixed(2)}%</td>${hb(rate,prevRate,true)}</tr>`;
-  });
-  box.innerHTML=`<thead><tr><th>月份</th><th>发展订单量<span class="u">（笔）</span></th><th>订单量月环比<span class="u">（%）</span></th><th>退订数<span class="u">（笔）</span></th><th>退订率<span class="u">（%）</span></th><th>退订率月环比<span class="u">（%）</span></th></tr></thead><tbody>${rows}</tbody>`;
-}
+// 2026-12-04.3：月度汇总板块已按用户要求删除（与周期数据概览卡/月度趋势图功能重复；月度数据仍可从概览卡与趋势图查看）
 
 // ---- 图表 ----
 function lineSVG(points,color,unit=""){
@@ -1861,7 +1823,7 @@ function normChannel(k){
   if(s==="")return s;
   if(/巨量/.test(s))return "巨量引擎";
   if(/快手|磁力/.test(s))return "磁力引擎";
-  if(/oppo/i.test(s))return "oppo手机";
+  // 2026-12-04.3 删除 oppo→oppo手机 归一：渠道维度已改「渠道合作商户」，OPPO 是商户品牌名须原样保留（原规则把新值改写成 oppo手机，与质态矩阵的 OPPO 不一致）
   return s;
 }
 async function readZipEntries(buf){
@@ -3167,7 +3129,7 @@ document.addEventListener("click",function(e){
 function renderAll(){
   // 2026-12-02.1：先记录本页渲染的 tx 批次时间（放在渲染调用之前——个别渲染器异常中断时不影响记录），供静默同步判断「旧标签页渲染的还是更早批次」时刷新跟上
   try{var __rt=getTx();if(__rt&&__rt.meta&&__rt.meta.time)window.__bootTxTime=__rt.meta.time;}catch(e){}
-  renderTasks();renderMetrics();renderTx();renderMonthly();}
+  renderTasks();renderMetrics();renderTx();}
 renderAll();
 try{
   var __pv=document.getElementById("pageVer");
