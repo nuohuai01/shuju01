@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-04.1";
+  var APP_VER="2026-12-04.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1140,6 +1140,16 @@ async function silentCloudSync(){
       if(typeof idbSet==="function"){try{await idbSet(KTX,d.tx);__written=true;}catch(e){}}
       if(!__written){try{showToast("自动同步写入失败（已停止，避免刷新循环）","err",8000);}catch(e){}return;}
       try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
+      // 2026-12-04.2 修复：静默同步应用新数据后，若本机周期偏好停留在更早月份（如 11 月而数据已到 12 月），跳到最新月——
+      // 否则静默路径不带跳月逻辑，reload 后视图仍留在旧月份（用户又看到"数据是新的但页面还是 11 月"）；「全部时间」偏好不覆盖；正在看更新的月份也不动
+      try{
+        var __dates=[];if(d.tx&&d.tx.supplierDay){for(const sp in d.tx.supplierDay){for(const dt in d.tx.supplierDay[sp])__dates.push(dt);}}
+        if(__dates.length){
+          var __dm=__dates.sort().slice(-1)[0],__ny=__dm.slice(0,4),__nm=__dm.slice(5,7);
+          var __p=JSON.parse(localStorage.getItem(PERIOD_KEY)||"{}"),__pm=(__p&&__p.m)||"";
+          if(__pm&&(__ny+__nm)>String(__p.y||"")+__pm){localStorage.setItem(PERIOD_KEY,JSON.stringify({y:__ny,m:__nm,d:""}));}
+        }
+      }catch(e){}
       try{showToast("已自动同步云端最新交易数据（截至 "+((d.tx.meta&&d.tx.meta.dateMax)||"")+"），刷新生效","ok",5000);}catch(e){}
       setTimeout(function(){location.reload();},800);
     }
@@ -1204,10 +1214,15 @@ async function loadFromCloud(){
       Object.keys(d.ls).forEach(function(k){if(k==="wb_autosync_done"||k==="wb_snap_time"||k==="wb_dash_period")return;try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
       if(d.tx){setTx(d.tx);}else{try{delTx();}catch(e){}}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
-      // 2026-12-04.1：载入后把周期筛选设为「最新有数据的月份」——用户手动拉新数据，期望直接看到最新月而非快照携带的旧月偏好
+      // 2026-12-04.1：载入后把周期筛选跳到「最新有数据的月份」——用户手动拉新数据，期望直接看到最新月而非快照携带的旧月偏好
+      // 2026-12-04.2 改条件式：仅当本机偏好月落后于云端数据最新月时才跳（「全部时间」无偏好不覆盖，正在看更新月份不打扰）
       try{
         var __dates=[];if(d.tx&&d.tx.supplierDay){for(const sp in d.tx.supplierDay){for(const dt in d.tx.supplierDay[sp])__dates.push(dt);}}
-        if(__dates.length){var __dm=__dates.sort().slice(-1)[0];localStorage.setItem(PERIOD_KEY,JSON.stringify({y:__dm.slice(0,4),m:__dm.slice(5,7),d:""}));}
+        if(__dates.length){
+          var __dm=__dates.sort().slice(-1)[0],__ny=__dm.slice(0,4),__nm=__dm.slice(5,7);
+          var __p=JSON.parse(localStorage.getItem(PERIOD_KEY)||"{}"),__pm=(__p&&__p.m)||"";
+          if(!__pm||(__ny+__nm)>String(__p.y||"")+__pm){localStorage.setItem(PERIOD_KEY,JSON.stringify({y:__ny,m:__nm,d:""}));}
+        }
         else{try{localStorage.removeItem(PERIOD_KEY);}catch(e){}}
       }catch(e){}
       try{showToast("已载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"），正在写入本地存储…","ok",4000);}catch(e){}
