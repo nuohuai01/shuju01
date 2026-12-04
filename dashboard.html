@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-01.2";
+  var APP_VER="2026-12-04.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -977,7 +977,15 @@ const CHANNEL_TYPE_MAP={
   "杭州逸韵科技有限公司":{type:"信息流",attr:"推广"},
   "海南鲲鹏图南文化科技有限公司":{type:"信息流",attr:"推广"},
   "oppo":{type:"手机",attr:"固定"},
-  "oppo手机":{type:"手机",attr:"固定"}
+  "oppo手机":{type:"手机",attr:"固定"},
+  "OPPO":{type:"手机",attr:"固定"},
+  "vivo":{type:"手机",attr:"固定"},
+  "华兆":{type:"信息流",attr:"推广"},
+  "众联":{type:"信息流",attr:"推广"},
+  "展博":{type:"手机",attr:"固定"},
+  "西甲纹":{type:"信息流",attr:"推广"},
+  "抖音":{type:"信息流",attr:"推广"},
+  "充流量":{type:"头部APP",attr:"固定"}
 };
 const CHAN_TYPES=["信息流","手机","头部APP","合作APP","其他"];
 const CHAN_ATTRS=["推广","固定"];
@@ -1112,14 +1120,20 @@ async function silentCloudSync(){
     try{ d=await sources[0](); }catch(e){ d=null; }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
     bestTime=(d&&d.time)||"";
+    // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
+    // 自动同步自启用加密推送后从未生效（今晨云端有新数据、各端静默不动即此因）。
+    // 改为：加密快照先用本机已存口令解密再比对（与「载入云端」同口径）；口令不符/解密失败则静默退出，等用户手动载入。
+    if(d&&d.enc){ try{ d=await snapDecrypt(d,__pwd); }catch(eDec){ return; } }
     if(!d||!d.tx||!d.tx.meta)return;
     var cloudT=d.tx.meta.time||"";
     var localTx=getTx();
     var lm=(localTx&&localTx.meta&&localTx.meta.time)||"";
-    if(cloudT===lm||cloudT<lm)return; // 一致或本机更新：不动
+    // 2026-12-02.1：本页渲染的若还是更早批次（其他标签页已把云端数据落到本地），刷新一次跟上；正在输入时不打扰
+    var __staleRender=!!(window.__bootTxTime&&String(cloudT)>String(window.__bootTxTime)&&(!document.activeElement||!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName||"")));
+    if(cloudT===lm||cloudT<lm){ if(__staleRender){ setTimeout(function(){location.reload();},800); } return; } // 一致或本机更新：不动（本页渲染落后除外）
     if(cloudT>lm){
       // 防循环守卫：同一云端批次只自动应用一次；写入校验失败则不刷新（避免无限刷新循环）
-      try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
+      try{if(localStorage.getItem("wb_autosync_done")===bestTime){ if(__staleRender){ setTimeout(function(){location.reload();},800); } return; }}catch(e){}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
       var __written=false;
       if(JSON.stringify(d.tx).length<3500000){try{localStorage.setItem(KTX,JSON.stringify(d.tx));__written=true;}catch(e){}}
@@ -1186,9 +1200,16 @@ async function loadFromCloud(){
     var localTime=(localTx&&localTx.meta&&localTx.meta.time)||"";
     async function applyCloud(){
       var n=0;
-      Object.keys(d.ls).forEach(function(k){try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
+      // 2026-12-04.1：周期筛选偏好（wb_dash_period）不写入本机——推送设备看几月就绑架所有载入设备的视图（今晨用户载入后永远变回 11 月即此因）
+      Object.keys(d.ls).forEach(function(k){if(k==="wb_autosync_done"||k==="wb_snap_time"||k==="wb_dash_period")return;try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
       if(d.tx){setTx(d.tx);}else{try{delTx();}catch(e){}}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
+      // 2026-12-04.1：载入后把周期筛选设为「最新有数据的月份」——用户手动拉新数据，期望直接看到最新月而非快照携带的旧月偏好
+      try{
+        var __dates=[];if(d.tx&&d.tx.supplierDay){for(const sp in d.tx.supplierDay){for(const dt in d.tx.supplierDay[sp])__dates.push(dt);}}
+        if(__dates.length){var __dm=__dates.sort().slice(-1)[0];localStorage.setItem(PERIOD_KEY,JSON.stringify({y:__dm.slice(0,4),m:__dm.slice(5,7),d:""}));}
+        else{try{localStorage.removeItem(PERIOD_KEY);}catch(e){}}
+      }catch(e){}
       try{showToast("已载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"），正在写入本地存储…","ok",4000);}catch(e){}
       // 2026-11-26 修复：大 tx（>3.5MB）只存 IndexedDB（异步），必须等写完再刷新，否则竞态导致载入后数据丢失
       if(d.tx&&typeof idbSet==="function"){
@@ -1224,7 +1245,9 @@ async function doShareSync(reason){
   try{__btnS.disabled=true;__btnS.dataset.orig=__btnS.innerHTML;__btnS.textContent="同步中…（加密+上传）";}catch(e){}
   try{showToast("开始同步：加密快照后上传，约需数秒（视网络而定）","");}catch(e){}
   try{
-    var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0)lsAll[k]=localStorage.getItem(k);}
+    // 2026-12-02.1 修复：同步簿记键不随快照流转（wb_autosync_done/wb_snap_time 是各设备私有进度，
+    // 随快照上传会在「载入云端」时写进其他设备、污染其同步状态）；口令/令牌键本就不带 wb_ 前缀、从不在快照内
+    var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0&&k!=="wb_autosync_done"&&k!=="wb_snap_time"&&k!=="wb_dash_period")lsAll[k]=localStorage.getItem(k);}
     var d={_export:"workdash_full",_v:4,time:new Date().toISOString(),ls:lsAll};
     var tx=getTx();if(tx)d.tx=tx;
     var payload=JSON.stringify(d);
@@ -1304,7 +1327,9 @@ async function doShareSync(reason){
 
 function downloadSnapshotFile(reason){
   try{
-    var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0)lsAll[k]=localStorage.getItem(k);}
+    // 2026-12-02.1：导出快照同样排除同步簿记键（理由同 doShareSync）
+    // 2026-12-04.1：导出快照同样排除周期偏好（理由同 doShareSync）
+    var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0&&k!=="wb_autosync_done"&&k!=="wb_snap_time"&&k!=="wb_dash_period")lsAll[k]=localStorage.getItem(k);}
     var d={_export:"workdash_full",_v:3,time:new Date().toISOString(),ls:lsAll};
     var tx=getTx();if(tx)d.tx=tx;
     var blob=new Blob([JSON.stringify(d)],{type:"application/json"});
@@ -2200,8 +2225,9 @@ function buildMapUI(headers){
     ["mapSupplier",["提供者(供货方)","供货方","渠道方","服务商","供应商","提供方"]],
     ["mapProduct",["包名","产品名称","产品","商品名称","套餐"]],
     ["mapProv",["产品省份","归属省份","省份","省"]],
-    ["mapCh",["渠道来源","入口渠道","渠道","渠道名称"]],
-    ["mapParty",["渠道方","渠道名称"]],
+    ["mapCh",["渠道合作商户","渠道来源","入口渠道","渠道","渠道名称"]],
+    // 2026-12-02.2：渠道方维度改优先取「渠道合作商户」列（用户指定口径；旧导出无此列时回退「渠道方」）
+    ["mapParty",["渠道合作商户","渠道方","渠道名称"]],
     ["mapSku",["SKU业务类型","SKU类型","sku类型","SKU"]],
     ["mapOp",["运营商","所属运营商","权益运营商","归属运营商"]],
     ["mapOno",["交易id","交易ID","订单号","渠道订单号","HUB订单号","第三方订单号"]]
@@ -3123,7 +3149,10 @@ document.addEventListener("click",function(e){
   if(__dimLock[pre]===k){__dimLock[pre]=null;__applyDim(g,pre,null);}
   else{__dimLock[pre]=k;__applyDim(g,pre,k);}
 });
-function renderAll(){renderTasks();renderMetrics();renderTx();renderMonthly();}
+function renderAll(){
+  // 2026-12-02.1：先记录本页渲染的 tx 批次时间（放在渲染调用之前——个别渲染器异常中断时不影响记录），供静默同步判断「旧标签页渲染的还是更早批次」时刷新跟上
+  try{var __rt=getTx();if(__rt&&__rt.meta&&__rt.meta.time)window.__bootTxTime=__rt.meta.time;}catch(e){}
+  renderTasks();renderMetrics();renderTx();renderMonthly();}
 renderAll();
 try{
   var __pv=document.getElementById("pageVer");
