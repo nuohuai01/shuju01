@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-04.3";
+  var APP_VER="2026-12-04.4";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1631,7 +1631,9 @@ setInterval(__silentCloudSync,300000);
       tRowsEl.innerHTML=rows.map(function(r){
         // 2026-12-02.2：行标签改为「渠道名 + 类型小标签」——原只显示渠道类型（信息流/手机/…），同类型多行分不清是哪家渠道（悬停才有全名）；现在直接展示渠道名，类型退为胶囊小标签
       // 2026-12-04.3：删行尾两个迷你图（折线+双柱）——月内只有两三天数据时折线渲染为灰色块、信息量低且连续两轮被问「这是什么」，改为纯数据列表更直观
-      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="min-width:165px;max-width:220px;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+r.party+'">'+r.party+'</div><div style="min-width:56px;text-align:center;font-size:10.5px;font-weight:600;color:#4f46e5;background:#eef2ff;border-radius:999px;padding:2px 8px;white-space:nowrap;">'+r.tp+'</div><div style="margin-left:auto;font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="min-width:48px;font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="min-width:64px;font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="min-width:64px;font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+(prevM?((r.hb>=0?"▲":"▼")+Math.abs(r.hb).toFixed(1)+"%"):"—")+'</div></div>';
+      // 2026-12-04.4 修复：行布局改 CSS grid 固定列宽——.3 版用了弹性布局（margin-left:auto+min-width），各列起点随前面内容宽度浮动，
+      // 出现「数据不在一列」的错位；grid 六列定宽后，订单量/占比/退订率/环比在所有行严格上下对齐
+      return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 86px 92px 72px 88px 92px;gap:10px;align-items:center;padding:8px 6px;border-bottom:1px solid #f1f5f9;"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="'+r.party+'">'+r.party+'</div><div style="justify-self:center;font-size:10.5px;font-weight:600;color:#4f46e5;background:#eef2ff;border-radius:999px;padding:2px 8px;white-space:nowrap;">'+r.tp+'</div><div style="font-size:12px;">订单量 <b>'+fmt(r.cm)+'</b></div><div style="font-size:12px;">占比 '+(tot?r.cm/tot*100:0).toFixed(1)+'%</div><div style="font-size:12px;">退订率 <b style="color:'+(r.rt>=35?"#dc2626":(r.rt>=25?"#d97706":"#0f172a"))+'">'+r.rt.toFixed(1)+'%</b></div><div style="font-size:12px;color:'+(r.hb>=0?"#dc2626":"#16a34a")+';">环比 '+(prevM?((r.hb>=0?"▲":"▼")+Math.abs(r.hb).toFixed(1)+"%"):"—")+'</div></div>';
       }).join("");
     }
   };
