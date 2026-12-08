@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-04.4";
+  var APP_VER="2026-12-08.5";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -985,7 +985,12 @@ const CHANNEL_TYPE_MAP={
   "充流量":{type:"头部APP",attr:"固定"},
   "小米":{type:"手机",attr:"固定"},
   "手淘":{type:"头部APP",attr:"固定"},
-  "致柔":{type:"信息流",attr:"推广"}
+  "致柔":{type:"信息流",attr:"推广"},
+  "翼支付":{type:"头部APP",attr:"固定"},
+  "电信营业厅":{type:"头部APP",attr:"固定"},
+  "奇点":{type:"信息流",attr:"推广"},
+  "欣网":{type:"信息流",attr:"推广"},
+  "其他":{type:"其他",attr:"固定"}
 };
 const CHAN_TYPES=["信息流","手机","头部APP","合作APP","其他"];
 const CHAN_ATTRS=["推广","固定"];
