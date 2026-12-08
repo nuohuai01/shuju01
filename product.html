@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-04.4";
+  var APP_VER="2026-12-08.5";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1550,7 +1550,12 @@ setInterval(__silentCloudSync,300000);
   "充流量":{type:"头部APP",attr:"固定"},
   "小米":{type:"手机",attr:"固定"},
   "手淘":{type:"头部APP",attr:"固定"},
-  "致柔":{type:"信息流",attr:"推广"}
+  "致柔":{type:"信息流",attr:"推广"},
+  "翼支付":{type:"头部APP",attr:"固定"},
+  "电信营业厅":{type:"头部APP",attr:"固定"},
+  "奇点":{type:"信息流",attr:"推广"},
+  "欣网":{type:"信息流",attr:"推广"},
+  "其他":{type:"其他",attr:"固定"}
   };
   // 2026-12-01.2 渠道归属口径：本机映射优先，其次内置表；均未命中→未识别渠道方
   function __chanType(party){ if(!party)return null; try{ const u=JSON.parse(localStorage.getItem("wb_workdash_chanmap")||"{}")[party]; if(u&&u.type)return u.type; }catch(e){} return (CHANNEL_TYPE_MAP[party]||{}).type||null; }
