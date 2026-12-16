@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-11.1";
+  var APP_VER="2026-12-15.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -809,6 +809,15 @@ if(/share=1/.test(location.search)){(function(){
     </div>
   </div>
 </div>
+<!-- 2026-12-15.2 渠道×供货方 → 推广产品明细弹窗（质态矩阵单元格点击打开） -->
+<div class="wb-cfm-mask" id="pspModal" onclick="if(event.target===this)pspClose()">
+  <div class="wb-cfm" style="max-width:760px;width:94vw;max-height:82vh;overflow-y:auto;text-align:left;">
+    <h3 id="pspTitle" style="padding-right:30px;">渠道产品明细</h3>
+    <div class="m-msg" id="pspSub" style="font-size:12.5px;color:#6b7280;"></div>
+    <div id="pspBody" style="margin-top:10px;"></div>
+    <div class="m-acts"><button class="btn ghost" onclick="pspClose()">关闭</button></div>
+  </div>
+</div>
 <div class="wb-cfm-mask" id="wbSyncMask">
   <div class="wb-cfm">
     <h3>同步设置</h3>
@@ -1048,20 +1057,29 @@ async function snapDecrypt(snap,pwd){
   const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:u8b64(snap.iv)},key,u8b64(snap.ct));
   return JSON.parse(new TextDecoder().decode(pt));
 }
-// 2026-12-11.1 修复：4.9MB 快照单流下载在国内网络下高概率 HTTP2 中途断流（ERR_HTTP2_PROTOCOL_ERROR，响应 200 但流被 RST），
-// 静默同步/载入云端因此连续失败、页面停在旧批次（云端明明已推送）。改分段下载：Range 探测总长 → 按 512KB 段循环拉取，
-// 单段小请求成功率高、失败仅重试该段（实测 Pages 支持 206）。
+// 2026-12-11.1 修复：4.9MB 快照单流下载在国内网络下高概率 HTTP2 中途断流，改 Range 分段拉取（实测 Pages 支持 206）。
+// 2026-12-14.1 再修复：实测连 512KB 段也会挂起 7-14 分钟才报错——段 128KB、每段 45 秒超时、重试 5 次。
+// 2026-12-15.1 再修复：实测损坏的 HTTP2 连接上连 abort 都不生效（fetch 挂 170 秒不 reject）——超时改 Promise.race 双保险，
+// 到点强制返回不依赖 abort；另增 jsdelivr CDN 备源（github.io/api.github.com 全断时实测仍可整包秒拉，缓存跟随 main 接近实时）。
 async function snapFetchSeg(url){
-  const SEG=524288,RETRY=3;
-  var total=-1;
-  { // 探测总大小
-    var r=await fetch(url+"&probe="+Date.now(),{headers:{Range:"bytes=0-0"},cache:"no-store"});
-    if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
-    try{await r.arrayBuffer();}catch(e){}
+  const SEG=131072,RETRY=5,SEGTO=45000;
+  function fetchTO(u,ms,headers){
+    ms=ms||SEGTO;
+    var ctl=new AbortController(),tm1,tm2;
+    var tmo=new Promise(function(_,rej){tm1=setTimeout(function(){rej(new Error("下载超时("+ms+"ms)"));},ms);});
+    tm2=setTimeout(function(){try{ctl.abort();}catch(e){}},ms);
+    return Promise.race([fetch(u,{cache:"no-store",signal:ctl.signal,headers:headers||{}}),tmo]).finally(function(){clearTimeout(tm1);clearTimeout(tm2);});
   }
-  if(total<0){ // 服务器不支持 Range：退回整包下载+重试（原行为）
+  var total=-1;
+  for(var p=0;p<2&&total<0;p++){ // 探测总大小（Range: 0-0）
+    try{var r=await fetchTO(url+"&probe="+Date.now(),30000,{Range:"bytes=0-0"});
+      if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
+      try{await r.arrayBuffer();}catch(e){}
+    }catch(e){await new Promise(function(res){setTimeout(res,1500);});}
+  }
+  if(total<0){ // 服务器不支持 Range（如 jsdelivr）或探测失败：退回整包下载（race 超时+重试）
     var last=null;
-    for(var i=0;i<RETRY;i++){try{var r2=await fetch(url+"&t="+Date.now(),{cache:"no-store"});if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,1500);});}}
+    for(var i=0;i<3;i++){try{var r2=await fetchTO(url,90000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,2000);});}}
     throw last||new Error("下载失败");
   }
   var buf=new Uint8Array(total),off=0;
@@ -1069,17 +1087,18 @@ async function snapFetchSeg(url){
     var end=Math.min(off+SEG,total)-1,ok=false,err2=null;
     for(var j=0;j<RETRY&&!ok;j++){
       try{
-        var r3=await fetch(url+"&seg="+off+"-"+Date.now(),{headers:{Range:"bytes="+off+"-"+end},cache:"no-store"});
+        var r3=await fetchTO(url+"&seg="+off+"-"+Date.now(),SEGTO,{Range:"bytes="+off+"-"+end});
         if(r3.status!==206&&r3.status!==200)throw new Error("HTTP "+r3.status);
         var b=new Uint8Array(await r3.arrayBuffer());
         if(!b.length||off+b.length>total)throw new Error("段长度异常 "+b.length);
         buf.set(b,off);off+=b.length;ok=true;
-      }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1200);});}
+      }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1000);});}
     }
     if(!ok)throw err2||new Error("分段下载失败@"+off);
   }
   return JSON.parse(new TextDecoder("utf-8").decode(buf));
 }
+
 // ===== 自绘输入弹窗（口令/令牌输入，替代原生 prompt，iframe 沙箱安全）=====
 function showPrompt(title,msg,placeholder,defVal,cb){
   const m=document.getElementById("wbPromptMask");
@@ -1140,6 +1159,9 @@ async function silentCloudSync(){
       async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
         return await snapFetchSeg("snapshot-v2.json?t="+t);
       },
+      async function(){ // 2026-12-15.1：jsdelivr CDN 备源——github.io/api.github.com 全断时实测仍可整包秒拉；拉到旧批次会被 time 守卫忽略，无害
+        return await snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
         if(!r1.ok)throw new Error("meta HTTP "+r1.status);
@@ -1154,6 +1176,7 @@ async function silentCloudSync(){
     var d=null,bestTime="";
     try{ d=await sources[0](); }catch(e){ d=null; }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
     bestTime=(d&&d.time)||"";
     // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
     // 自动同步自启用加密推送后从未生效（今晨云端有新数据、各端静默不动即此因）。
@@ -1203,6 +1226,9 @@ async function loadFromCloud(){
       async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
         return await snapFetchSeg("snapshot-v2.json?t="+t);
       },
+      async function(){ // 2026-12-15.1：jsdelivr CDN 备源——github.io/api.github.com 全断时实测仍可整包秒拉；拉到旧批次会被 time 守卫忽略，无害
+        return await snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
         if(!r1.ok)throw new Error("meta HTTP "+r1.status);
@@ -1217,6 +1243,7 @@ async function loadFromCloud(){
     var d=null,bestTime="";
     try{ d=await sources[0](); }catch(e){ d=null; }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
     bestTime=(d&&d.time)||"";
     if(!d)throw new Error("所有数据源均不可达");
     try{p2log("多源取数完成 bestTime="+bestTime);}catch(e){}
@@ -1926,7 +1953,7 @@ function parseCellsStr(xml,sst){
   return m;
 }
 function periodKey(d,gran){if(gran==="year")return d.slice(0,4);if(gran==="month")return d.slice(0,7);return d;}
-function makeCtx(){return{supplierDay:{},productDay:{},typeSupDay:{},attrSupDay:{},prodTypeDay:{},prodAttrDay:{},partySupDay:{},productMonth:{},prodSupMonth:{},prov:{},ch:{},provDay:{},chDay:{},provOpDay:{},chOpDay:{},typeDay:{},attrDay:{},typeSupMonth:{},attrSupMonth:{},prodTypeMonth:{},prodAttrMonth:{},partyRows:[],partyMapped:false,statusCounts:{},totalDev:0,totalMonthDev:0,totalUnsub:0,rows:0,dateMin:"9999",dateMax:"0000",orderKeys:new Set(),orderDuplicated:0,skuSkipped:0,statusSkipped:0,dateSkipped:0};}
+function makeCtx(){return{supplierDay:{},productDay:{},typeSupDay:{},attrSupDay:{},prodTypeDay:{},prodAttrDay:{},partySupDay:{},partySupProdDay:{},productMonth:{},prodSupMonth:{},prov:{},ch:{},provDay:{},chDay:{},provOpDay:{},chOpDay:{},typeDay:{},attrDay:{},typeSupMonth:{},attrSupMonth:{},prodTypeMonth:{},prodAttrMonth:{},partyRows:[],partyMapped:false,statusCounts:{},totalDev:0,totalMonthDev:0,totalUnsub:0,rows:0,dateMin:"9999",dateMax:"0000",orderKeys:new Set(),orderDuplicated:0,skuSkipped:0,statusSkipped:0,dateSkipped:0};}
 function accRow(ctx,cm,hm){
   const g=k=>hm[k]!=null?(cm[hm[k]]||""):"";
   const status=g("status"),sp=g("supplier"),pn=g("product"),partyRaw=g("party"),dtRaw=g("date"),ono=g("ono"),udRaw=g("unsubdate");
@@ -1998,6 +2025,15 @@ function accRow(ctx,cm,hm){
         const pc=psd[dt]=psd[dt]||{dev:0,monthDev:0,unsub:0};
         if(cs.dev){pc.dev++;if(!skip)pc.monthDev++;}
         if(cs.unsub&&!skip)pc.unsub++;
+        // 2026-12-15.2 「渠道 × 供货方 × 产品 × 日」维度：质态矩阵单元格点击弹窗看该渠道在该供货方名下推广的产品（按天覆盖，重导同日不重复计）
+        if(pn&&(cs.dev||cs.unsub)){
+          ctx.partySupProdDay[party]=ctx.partySupProdDay[party]||{};
+          ctx.partySupProdDay[party][sp]=ctx.partySupProdDay[party][sp]||{};
+          const psp=ctx.partySupProdDay[party][sp][pn]=ctx.partySupProdDay[party][sp][pn]||{};
+          const ppc=psp[dt]=psp[dt]||{dev:0,monthDev:0,unsub:0};
+          if(cs.dev){ppc.dev++;if(!skip)ppc.monthDev++;}
+          if(cs.unsub&&!skip)ppc.unsub++;
+        }
       }
     }
   }else{
@@ -2058,7 +2094,7 @@ function finalizeTx(ctx){
     ctx.partyRowsTrimmed=true;
   }
   return {meta:{file:window.__txFile,importedFiles:[window.__txFile],rows:ctx.rows,uniqueOrders:ctx.orderKeys.size,duplicated:ctx.orderDuplicated,skuSkipped:ctx.skuSkipped,statusSkipped:ctx.statusSkipped,dateSkipped:ctx.dateSkipped,time:new Date().toLocaleString("zh-CN"),dateMin:ctx.dateMin,dateMax:ctx.dateMax,statusCounts:ctx.statusCounts,partyRowsTrimmed:!!ctx.partyRowsTrimmed,partyMapped:ctx.partyMapped},
-    supplierDay:ctx.supplierDay,productDay:ctx.productDay,typeSupDay:ctx.typeSupDay,attrSupDay:ctx.attrSupDay,prodTypeDay:ctx.prodTypeDay,prodAttrDay:ctx.prodAttrDay,partySupDay:ctx.partySupDay,
+    supplierDay:ctx.supplierDay,productDay:ctx.productDay,typeSupDay:ctx.typeSupDay,attrSupDay:ctx.attrSupDay,prodTypeDay:ctx.prodTypeDay,prodAttrDay:ctx.prodAttrDay,partySupDay:ctx.partySupDay,partySupProdDay:ctx.partySupProdDay,
     productMonth:ctx.productMonth,prodSupMonth:ctx.prodSupMonth,prov:ctx.prov,ch:ctx.ch,provDay:ctx.provDay,chDay:ctx.chDay,
     provOpDay:ctx.provOpDay,chOpDay:ctx.chOpDay,
     typeDay:ctx.typeDay,attrDay:ctx.attrDay,typeSupMonth:ctx.typeSupMonth,attrSupMonth:ctx.attrSupMonth,prodTypeMonth:ctx.prodTypeMonth,prodAttrMonth:ctx.prodAttrMonth,
@@ -2079,11 +2115,13 @@ function mergeTx(old, incoming){
   // 2026-10-20 加固：日粒度维度（省份/渠道/类型/属性）改按天覆盖——重导同一天以新文件为准，不再重复累加
   const cov2D=(a,b)=>{ if(!b) return; for(const k in b){ a[k]=a[k]||{}; for(const d in b[k]) a[k][d]=b[k][d]; } };
   const cov3D=(a,b)=>{ if(!b) return; for(const k1 in b){ a[k1]=a[k1]||{}; for(const k2 in b[k1]){ a[k1][k2]=a[k1][k2]||{}; for(const d in b[k1][k2]) a[k1][k2][d]=b[k1][k2][d]; } } };
+  // 2026-12-15.2 渠道×供货方×产品×日（按天覆盖，同 cov3D 语义多一层产品键）
+  const cov4D=(a,b)=>{ if(!b) return; for(const k1 in b){ a[k1]=a[k1]||{}; for(const k2 in b[k1]){ a[k1][k2]=a[k1][k2]||{}; for(const k3 in b[k1][k2]){ a[k1][k2][k3]=a[k1][k2][k3]||{}; for(const d in b[k1][k2][k3]) a[k1][k2][k3][d]=b[k1][k2][k3][d]; } } } };
   const cov2DN=(a,b)=>{ if(!b) return; for(const d in b){ a[d]=a[d]||{}; for(const k in b[d]) a[d][k]=b[d][k]||0; } };
   const merge3D=(a,b)=>{ if(!b) return; for(const pn in b){ a[pn]=a[pn]||{}; for(const sp in b[pn]){ a[pn][sp]=a[pn][sp]||{}; for(const m in b[pn][sp]){ const inc=b[pn][sp][m]||{dev:0,unsub:0}; const cur=a[pn][sp][m]||{dev:0,unsub:0}; cur.dev=inc.dev; cur.monthDev=inc.monthDev||0; cur.unsub=inc.unsub; a[pn][sp][m]=cur; } } } };
   // 原地合并（不深拷贝旧数据）：old 来自 localStorage 可安全 mutate，避免大对象全量复制导致慢
   const out=old;
-  ["supplierDay","productDay","typeSupDay","attrSupDay","prodTypeDay","prodAttrDay","partySupDay","productMonth","prodSupMonth","prov","ch","provDay","chDay","provOpDay","chOpDay","typeDay","attrDay","typeSupMonth","attrSupMonth","prodTypeMonth","prodAttrMonth","meta"].forEach(k=>{ if(out[k]==null) out[k]={}; });
+  ["supplierDay","productDay","typeSupDay","attrSupDay","prodTypeDay","prodAttrDay","partySupDay","partySupProdDay","productMonth","prodSupMonth","prov","ch","provDay","chDay","provOpDay","chOpDay","typeDay","attrDay","typeSupMonth","attrSupMonth","prodTypeMonth","prodAttrMonth","meta"].forEach(k=>{ if(out[k]==null) out[k]={}; });
   out.meta.importedFiles=out.meta.importedFiles||[];
   out.meta.statusCounts=out.meta.statusCounts||{};
   // 2026-11-06 修复：10-29 版新增的 5 个日粒度字段未加入上方初始化清单，旧结构 tx 首次导入即崩
@@ -2104,6 +2142,8 @@ function mergeTx(old, incoming){
   }
   // 渠道×供货方×日（2026-11-17 新维度）：新旧结构均无历史，无条件覆盖合并即可
   cov3D(out.partySupDay, incoming.partySupDay);
+  // 2026-12-15.2 渠道×供货方×产品×日（4D 按天覆盖，同 cov3D 语义多一层产品）
+  cov4D(out.partySupProdDay, incoming.partySupProdDay);
   const rebuildMonthFromDays=()=>{
     const sum2=(src)=>{const o={};for(const k1 in src){o[k1]={};for(const dt in src[k1]){const mm=String(dt).slice(0,7);const c=src[k1][dt]||{};const t=o[k1][mm]=o[k1][mm]||{dev:0,unsub:0,monthDev:0};t.dev+=c.dev||0;t.unsub+=c.unsub||0;t.monthDev+=c.monthDev||0;}}return o;};
     const sum3=(src)=>{const o={};for(const k1 in src){o[k1]={};for(const k2 in src[k1]){o[k1][k2]={};for(const dt in src[k1][k2]){const mm=String(dt).slice(0,7);const c=src[k1][k2][dt]||{};const t=o[k1][k2][mm]=o[k1][k2][mm]||{dev:0,unsub:0,monthDev:0};t.dev+=c.dev||0;t.unsub+=c.unsub||0;t.monthDev+=c.monthDev||0;}}}return o;};
@@ -2492,8 +2532,9 @@ function renderPartySupMatrix(tx){
       const c=cells[p+"||"+sp];
       if(!c||!c.dev)return '<td style="background:#f3f4f6"><span style="color:#9ca3af;font-size:10.5px">未投放</span></td>';
       const rate=c.monthDev>0?c.unsub/c.monthDev*100:0;
-      const tip=p+" × "+sp+"：发展 "+fmt(c.dev)+"（月包 "+fmt(c.monthDev)+"）· 退订 "+fmt(c.unsub)+" · 退订率 "+rate.toFixed(2)+"%";
-      return `<td style="background:${colorFor(rate)}" title="${esc(tip)}"><div style="font-weight:700;color:${txtFor(rate)}">${c.monthDev>0?rate.toFixed(1)+"%":"—"}</div><div style="font-size:10px;color:${txtFor(rate)}">${fmt(c.dev)} 单</div></td>`;
+      const tip=p+" × "+sp+"：发展 "+fmt(c.dev)+"（月包 "+fmt(c.monthDev)+"）· 退订 "+fmt(c.unsub)+" · 退订率 "+rate.toFixed(2)+"%\n点击查看该渠道在该供货方名下推广的产品";
+      // 2026-12-15.2：单元格可点击——弹窗列出该渠道×供货方名下推广的产品明细
+      return `<td style="background:${colorFor(rate)};cursor:pointer" title="${esc(tip)}" onclick='pspShow(${JSON.stringify(p)},${JSON.stringify(sp)})'><div style="font-weight:700;color:${txtFor(rate)}">${c.monthDev>0?rate.toFixed(1)+"%":"—"}</div><div style="font-size:10px;color:${txtFor(rate)}">${fmt(c.dev)} 单</div></td>`;
     }).join("");
     const rowRate=rp.monthDev>0?rp.unsub/rp.monthDev*100:0;
     const rowCls=rowRate>=35?'#b91c1c':rowRate>=25?'#92400e':'#065f46';
@@ -2502,6 +2543,39 @@ function renderPartySupMatrix(tx){
   html+=`<tr style="background:#f3f4f6"><td style="text-align:left;font-weight:700">列合计退订率</td>`+colShow.map(sp=>{const cs=colsS[sp];const rate=cs.monthDev>0?cs.unsub/cs.monthDev*100:0;return `<td style="font-weight:700">${cs.dev>0?rate.toFixed(1)+"%":"—"}</td>`;}).join("")+`<td><b>${fmt(totalDev)}</b></td></tr>`;
   if(rowKeys.length>rowShow.length)html+=`<tr><td colspan="${colShow.length+2}" style="text-align:center;padding:8px"><span class="tx-note">共 ${rowKeys.length} 个渠道，仅显示订单量前 ${rowShow.length} 个</span></td></tr>`;
   box.innerHTML=html+`</tbody>`;
+}
+// ===== 2026-12-15.2 渠道×供货方 → 推广产品明细弹窗（质态矩阵单元格点击打开）=====
+function pspClose(){const m=document.getElementById("pspModal");if(m)m.classList.remove("show");}
+function pspShow(party,sp){
+  const m=document.getElementById("pspModal");if(!m)return;
+  const tx=getTx();
+  document.getElementById("pspTitle").textContent=(party+" × "+(supplierLabel(sp)||sp)+" · 推广产品");
+  document.getElementById("pspSub").textContent="范围："+scopeLabel()+" · 供货方："+sp+" · 单元格口径：月包退订率（同月退订÷月包订单）";
+  const body=document.getElementById("pspBody");
+  const dim=(tx&&tx.partySupProdDay&&tx.partySupProdDay[party]&&tx.partySupProdDay[party][sp])||null;
+  if(!dim){
+    body.innerHTML='<div style="color:#6b7280;font-size:13px;padding:8px 0;">该批次数据未含「渠道×供货方×产品」明细（旧批次导入时无此维度）。新批次导入后可用；如需补全历史，请用原始明细重新导入。</div>';
+  }else{
+    // 按当前周期筛选聚合：每个产品累计 dev/monthDev/unsub
+    const agg={};
+    for(const pn in dim)for(const dt in dim[pn]){
+      if(!inScope(dt))continue;
+      const c=dim[pn][dt]||{};
+      const a=agg[pn]=agg[pn]||{dev:0,monthDev:0,unsub:0};
+      a.dev+=c.dev||0;a.monthDev+=c.monthDev||0;a.unsub+=c.unsub||0;
+    }
+    const rows=Object.keys(agg).map(pn=>({pn,...agg[pn],rate:agg[pn].monthDev>0?agg[pn].unsub/agg[pn].monthDev*100:0})).sort((a,b)=>b.dev-a.dev);
+    const tot=rows.reduce((s,r)=>({dev:s.dev+r.dev,monthDev:s.monthDev+r.monthDev,unsub:s.unsub+r.unsub}),{dev:0,monthDev:0,unsub:0});
+    if(!rows.length){body.innerHTML='<div style="color:#6b7280;font-size:13px;padding:8px 0;">当前时间范围内无产品明细。</div>';}
+    else{
+      const rc=r=>r>=35?'#dc2626':r>=25?'#d97706':'#0f172a';
+      body.innerHTML='<table class="tx-table"><thead><tr><th style="text-align:left">产品（包名）</th><th>发展订单<span class="u">（笔）</span></th><th>月包订单<span class="u">（笔）</span></th><th>退订数<span class="u">（笔）</span></th><th>退订率<span class="u">（%）</span></th><th>占比<span class="u">（%）</span></th></tr></thead><tbody>'+
+        rows.map(r=>`<tr><td class="nm" title="${esc(r.pn)}">${esc(r.pn)}</td><td>${fmt(r.dev)}</td><td>${fmt(r.monthDev)}</td><td>${fmt(r.unsub)}</td><td class="rate" style="color:${rc(r.rate)}">${r.monthDev>0?r.rate.toFixed(2)+"%":"—"}</td><td>${tot.dev?(r.dev/tot.dev*100).toFixed(1):"0.0"}%</td></tr>`).join("")+
+        `<tr style="background:#f3f4f6"><td style="text-align:left;font-weight:700">合计</td><td><b>${fmt(tot.dev)}</b></td><td><b>${fmt(tot.monthDev)}</b></td><td><b>${fmt(tot.unsub)}</b></td><td style="font-weight:700;color:${rc(tot.monthDev>0?tot.unsub/tot.monthDev*100:0)}">${tot.monthDev>0?(tot.unsub/tot.monthDev*100).toFixed(2)+"%":"—"}</td><td>100.0%</td></tr></tbody></table>`+
+        `<div style="font-size:11px;color:#9ca3af;margin-top:6px;">共 ${rows.length} 个产品 · 按发展订单量降序 · 退订率口径与矩阵单元格一致</div>`;
+    }
+  }
+  m.classList.add("show");
 }
 function renderTx(){
   if(supFocus){const _s=document.getElementById("txSup");if(_s&&_s.classList.contains("collapsed")){_s.classList.remove("collapsed");}}
