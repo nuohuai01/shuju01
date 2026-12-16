@@ -17,13 +17,16 @@
 </style>
 </head>
 <body>
-<div class="card">
+  <div class="card">
   <h1>数据看板 · 云端恢复工具</h1>
   <div class="sub">从 GitHub 拉取云端快照 → 解密 → 逐键写入本机（每一步显示成败）。用于「载入云端」失效时的手动恢复。</div>
   <input type="password" id="pwd" placeholder="快照口令" value="111111">
   <input type="password" id="ghtok" placeholder="GitHub 令牌（选填，粘贴后无 403 限制）" style="margin-top:8px;" autocomplete="off">
   <button id="go">开始恢复</button>
   <span id="stat" style="margin-left:12px;font-size:13px;color:#6b7280;"></span>
+  <div style="margin-top:10px;font-size:12.5px;color:#6b7280;">网络全断时：可选本地快照文件离线恢复（WorkBuddy 推送后 _work 目录里的 auto_new_snap_xxx.json 即云端同款快照）。</div>
+  <input type="file" id="snapfile" accept=".json,application/json" style="margin-top:6px;font-size:13px;">
+  <button id="gofile" style="background:#059669;">从本地文件恢复</button>
 </div>
 <div class="card"><div id="log">等待开始…</div></div>
 <div class="card" id="doneCard" style="display:none;">
@@ -86,7 +89,14 @@ document.getElementById("go").onclick=async function(){
     if(!r.ok)throw new Error("HTTP "+r.status);
     snap=await r.json();srcName="raw";log("源3 成功","ok");
   }catch(e){log("源3 失败："+e.message,"err");}
-  if(!snap){log("全部数据源失败，恢复中止","err");setStat("失败");btn.disabled=false;return;}
+  // 源4: jsdelivr CDN（2026-12-15.1 新增：github.io/api/raw 全断时实测仍可整包秒拉，缓存跟随 main 接近实时）
+  if(!snap)try{
+    log("源4 jsdelivr CDN：请求…");
+    const r=await fetchTO("https://cdn.jsdelivr.net/gh/"+REPO+"@main/snapshot-v2.json?sv="+t,{cache:"no-store"},90000);
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    snap=await r.json();srcName="jsdelivr";log("源4 成功","ok");
+  }catch(e){log("源4 失败："+e.message,"err");}
+  if(!snap){log("全部数据源失败，恢复中止（可改用下方「从本地文件恢复」）","err");setStat("失败");btn.disabled=false;return;}
   log("快照 time = "+snap.time+"（来源 "+srcName+"）","ok");
   // 解密
   let state=null;
@@ -124,12 +134,53 @@ document.getElementById("go").onclick=async function(){
   const backOk=back&&back.supplierDay&&Object.keys(back.supplierDay).length>0;
   log(backOk?("回读校验通过：IndexedDB 内 tx.supplierDay 有 "+Object.keys(back.supplierDay).length+" 个供货方"):"⚠️ 回读校验失败：IndexedDB 里没有数据！",backOk?"ok":"err");
   setStat(backOk?"恢复成功":"有警告，请看日志");
-  if(backOk){
-    log("== 恢复完成 == 点下方按钮打开看板","ok");
-    document.getElementById("doneCard").style.display="block";
+    if(backOk){
+      log("== 恢复完成 == 点下方按钮打开看板","ok");
+      document.getElementById("doneCard").style.display="block";
+    }
+    btn.disabled=false;
+  };
+  // 2026-12-15.1 新增：从本地文件离线恢复（网络全断时的终极兑底：WorkBuddy 推送后 _work 目录的 auto_new_snap_xxx.json）
+  document.getElementById("gofile").onclick=async function(){
+    const btn2=this;btn2.disabled=true;
+    const f=document.getElementById("snapfile").files[0];
+    if(!f){log("请先选择本地快照 json 文件","err");btn2.disabled=false;return;}
+    const pwd=document.getElementById("pwd").value;
+    log("== 从本地文件恢复："+f.name+"（"+(f.size/1048576).toFixed(1)+"MB）==");
+    try{
+      const snap=JSON.parse(await f.text());
+      log("快照 time = "+(snap.time||"(无)")+"（来源 本地文件）","ok");
+      if(!snap.enc){log("该文件不是加密快照（缺 enc 字段），中止","err");setStat("失败");btn2.disabled=false;return;}
+      const state=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u8b64(snap.iv)},await deriveKey(pwd,snap.salt),u8b64(snap.ct))));
+      log("解密成功","ok");
+      await applyState(state,snap,pwd);
+      setStat("恢复成功");
+      btn2.disabled=false;
+    }catch(e){log("本地文件恢复失败："+e.message,"err");setStat("失败");btn2.disabled=false;}
+  };
+  // 公共写回函数（网络/文件两条路径共用）
+  async function applyState(state,snap,pwd){
+    const tx=state.tx, ls=state.ls||{};
+    const meta=(tx&&tx.meta)||{};
+    log("数据批次: tx.meta.time="+((meta.time)||"(无)")+" | dateMax="+(meta.dateMax||"(无)")+" | rows="+(meta.rows||0));
+    if(!tx||!tx.supplierDay){log("⚠️ 快照内无交易数据 tx！中止写入以免清空本机","err");return false;}
+    let n=0,fail=0;
+    for(const k of Object.keys(ls)){
+      try{localStorage.setItem(k,ls[k]);n++;}
+      catch(e){fail++;log("  ls 写入失败 "+k+"："+String(e.message).slice(0,60),"warn");}
+    }
+    log("ls 写入完成："+n+" 项成功"+(fail?("，"+fail+" 项失败"):""),fail?"warn":"ok");
+    const txKey=findTxKey(ls);
+    try{ await idbSet(txKey,tx); log("IndexedDB 写入 tx 完成（键 "+txKey+")","ok"); }catch(e){log("IndexedDB 写入失败："+String(e.message).slice(0,80),"err");}
+    try{ const s=JSON.stringify(tx); if(s.length<3500000){localStorage.setItem(txKey,s);log("localStorage 也已写入（双保险）","ok");} else log("tx 超过 localStorage 上限，仅存 IndexedDB（正常）","warn"); }catch(e){log("localStorage 写入跳过："+String(e.message).slice(0,60),"warn");}
+    try{localStorage.setItem("wb_snap_time",snap.time||"");}catch(e){}
+    try{localStorage.setItem(PWD_KEY,pwd);}catch(e){}
+    const back=await idbGet(txKey);
+    const backOk=back&&back.supplierDay&&Object.keys(back.supplierDay).length>0;
+    log(backOk?("回读校验通过：IndexedDB 内 tx.supplierDay 有 "+Object.keys(back.supplierDay).length+" 个供货方"):"⚠️ 回读校验失败：IndexedDB 里没有数据！",backOk?"ok":"err");
+    if(backOk){ log("== 恢复完成 == 点下方按钮打开看板","ok"); document.getElementById("doneCard").style.display="block"; }
+    return backOk;
   }
-  btn.disabled=false;
-};
 </script>
 </body>
 </html>
