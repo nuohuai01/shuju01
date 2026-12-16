@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-11.1";
+  var APP_VER="2026-12-15.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1290,17 +1290,27 @@ missInit();
     return JSON.parse(new TextDecoder().decode(pt));
   }
   // 2026-12-11.1 修复：4.9MB 快照单流下载高概率 HTTP2 断流，同步连续失败、页面停在旧批次。改分段下载（与 dashboard 同款）。
+  // 2026-12-14.1 再修复：段 128KB + 每段 45 秒超时 + 段重试 5 次。
+  // 2026-12-15.1 再修复：超时改 Promise.race 双保险（实测损坏连接上 abort 不生效，fetch 挂 170 秒不 reject）；增 jsdelivr CDN 备源。
   async function __snapFetchSeg(url){
-    const SEG=524288,RETRY=3;
-    var total=-1;
-    {
-      var r=await fetch(url+"&probe="+Date.now(),{headers:{Range:"bytes=0-0"},cache:"no-store"});
-      if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
-      try{await r.arrayBuffer();}catch(e){}
+    const SEG=131072,RETRY=5,SEGTO=45000;
+    function fetchTO(u,ms,headers){
+      ms=ms||SEGTO;
+      var ctl=new AbortController(),tm1,tm2;
+      var tmo=new Promise(function(_,rej){tm1=setTimeout(function(){rej(new Error("下载超时("+ms+"ms)"));},ms);});
+      tm2=setTimeout(function(){try{ctl.abort();}catch(e){}},ms);
+      return Promise.race([fetch(u,{cache:"no-store",signal:ctl.signal,headers:headers||{}}),tmo]).finally(function(){clearTimeout(tm1);clearTimeout(tm2);});
     }
-    if(total<0){
+    var total=-1;
+    for(var p=0;p<2&&total<0;p++){
+      try{var r=await fetchTO(url+"&probe="+Date.now(),30000,{Range:"bytes=0-0"});
+        if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
+        try{await r.arrayBuffer();}catch(e){}
+      }catch(e){await new Promise(function(res){setTimeout(res,1500);});}
+    }
+    if(total<0){ // 不支持 Range（如 jsdelivr）或探测失败：整包+超时+重试
       var last=null;
-      for(var i=0;i<RETRY;i++){try{var r2=await fetch(url+"&t="+Date.now(),{cache:"no-store"});if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,1500);});}}
+      for(var i=0;i<3;i++){try{var r2=await fetchTO(url,90000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,2000);});}}
       throw last||new Error("下载失败");
     }
     var buf=new Uint8Array(total),off=0;
@@ -1308,12 +1318,12 @@ missInit();
       var end=Math.min(off+SEG,total)-1,ok=false,err2=null;
       for(var j=0;j<RETRY&&!ok;j++){
         try{
-          var r3=await fetch(url+"&seg="+off+"-"+Date.now(),{headers:{Range:"bytes="+off+"-"+end},cache:"no-store"});
+          var r3=await fetchTO(url+"&seg="+off+"-"+Date.now(),SEGTO,{Range:"bytes="+off+"-"+end});
           if(r3.status!==206&&r3.status!==200)throw new Error("HTTP "+r3.status);
           var b=new Uint8Array(await r3.arrayBuffer());
           if(!b.length||off+b.length>total)throw new Error("段长度异常 "+b.length);
           buf.set(b,off);off+=b.length;ok=true;
-        }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1200);});}
+        }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1000);});}
       }
       if(!ok)throw err2||new Error("分段下载失败@"+off);
     }
@@ -1331,6 +1341,9 @@ missInit();
       async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
         return await __snapFetchSeg("snapshot-v2.json?t="+t);
       },
+      async function(){ // 2026-12-15.1：jsdelivr CDN 备源（github.io 全断时实测仍可整包秒拉）
+        return await __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
         if(!r1.ok)throw new Error("meta HTTP "+r1.status);
@@ -1341,12 +1354,13 @@ missInit();
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
       ];
-      // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
-      var d=null,bestTime="";
-      try{ d=await sources[0](); }catch(e){ d=null; }
-      if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
-      bestTime=(d&&d.time)||"";
-      if(!d)throw new Error("所有数据源均不可达");
+       // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
+       var d=null,bestTime="";
+       try{ d=await sources[0](); }catch(e){ d=null; }
+       if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+       if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+       bestTime=(d&&d.time)||"";
+       if(!d)throw new Error("所有数据源均不可达");
       if(d&&d.enc){
         var pwd=localStorage.getItem(__PWDK)||"";
         const __fail=function(){
@@ -1416,6 +1430,9 @@ async function __silentCloudSync(){
       async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
         return await __snapFetchSeg("snapshot-v2.json?t="+t);
       },
+      async function(){ // 2026-12-15.1：jsdelivr CDN 备源（github.io 全断时实测仍可整包秒拉）
+        return await __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
         if(!r1.ok)throw new Error("meta HTTP "+r1.status);
@@ -1426,11 +1443,12 @@ async function __silentCloudSync(){
         return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.content.replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
       }
     ];
-    // 2026-12-01.2 修复：改串行同源优先（原先 allSettled 并行等最慢源）
-    var d=null,bestTime="";
-    try{ d=await sources[0](); }catch(e){ d=null; }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
-    bestTime=(d&&d.time)||"";
+     // 2026-12-01.2 修复：改串行同源优先（原先 allSettled 并行等最慢源）
+     var d=null,bestTime="";
+     try{ d=await sources[0](); }catch(e){ d=null; }
+     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+     if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+     bestTime=(d&&d.time)||"";
     // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
     // 自动同步对加密快照从未生效（主看板同名函数已同步修复）。改为：先用本机已存口令解密再比对（与「同步云端」按钮同口径）；解密失败则静默退出。
     if(d&&d.enc){ try{ d=await __snapDecrypt(d,__pwd); }catch(eDec){ return; } }
