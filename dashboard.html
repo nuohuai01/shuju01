@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-16.2";
+  var APP_VER="2026-12-17.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1184,10 +1184,16 @@ async function silentCloudSync(){
       }
     ];
     // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
+    // 2026-12-17.1：三源全失败时 60 秒后加速重试（直到拉到为止）——用户反馈上午 10-12 点网络阻断期长时间无更新，
+    // 原逻辑要等下一个 5 分钟周期且每周期只试一轮；现在失败后 1 分钟即重试，恢复即追上。
     var d=null,bestTime="";
     try{ d=await sources[0](); }catch(e){ d=null; }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+    if(!d){
+      try{if(!window.__scRetryT){window.__scRetryT=setTimeout(function(){window.__scRetryT=null;silentCloudSync();},60000);}}catch(e2){}
+      return; // 本轮失败，等加速重试
+    }
     bestTime=(d&&d.time)||"";
     // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
     // 自动同步自启用加密推送后从未生效（今晨云端有新数据、各端静默不动即此因）。
@@ -1204,9 +1210,22 @@ async function silentCloudSync(){
       // 防循环守卫：同一云端批次只自动应用一次；写入校验失败则不刷新（避免无限刷新循环）
       try{if(localStorage.getItem("wb_autosync_done")===bestTime){ if(__staleRender){ setTimeout(function(){location.reload();},800); } return; }}catch(e){}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
+      // 2026-12-17.1：静默同步改合并写入（与「载入云端」同口径）——云端按天覆盖、本机手动导入的历史月份保留；
+      // 原实现直接 setTx(d.tx) 整体替换会把手动导入的 7-9 月冲掉（次日云端新批次时间戳更新，必覆盖）
+      var __oldTx=getTx();
+      var __newTx=d.tx;
+      if(__oldTx&&__oldTx.supplierDay&&__newTx.supplierDay){
+        try{
+          var __m=mergeTx(__oldTx,__newTx);
+          var __r=0;for(const sp in __m.supplierDay)for(const dt in __m.supplierDay[sp])__r+=__m.supplierDay[sp][dt].dev||0;
+          __m.meta.rows=__r;
+          __m.meta.time=__newTx.meta.time||"";
+          __newTx=__m;
+        }catch(eM){ __newTx=d.tx; } // 合并异常时退回整体替换（保底仍能更新）
+      }
       var __written=false;
-      if(JSON.stringify(d.tx).length<3500000){try{localStorage.setItem(KTX,JSON.stringify(d.tx));__written=true;}catch(e){}}
-      if(typeof idbSet==="function"){try{await idbSet(KTX,d.tx);__written=true;}catch(e){}}
+      if(JSON.stringify(__newTx).length<3500000){try{localStorage.setItem(KTX,JSON.stringify(__newTx));__written=true;}catch(e){}}
+      if(typeof idbSet==="function"){try{await idbSet(KTX,__newTx);__written=true;}catch(e){}}
       if(!__written){try{showToast("自动同步写入失败（已停止，避免刷新循环）","err",8000);}catch(e){}return;}
       try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
       // 2026-12-04.2 修复：静默同步应用新数据后，若本机周期偏好停留在更早月份（如 11 月而数据已到 12 月），跳到最新月——
@@ -1222,7 +1241,10 @@ async function silentCloudSync(){
       try{showToast("已自动同步云端最新交易数据（截至 "+((d.tx.meta&&d.tx.meta.dateMax)||"")+"），刷新生效","ok",5000);}catch(e){}
       setTimeout(function(){location.reload();},800);
     }
-  }catch(e){}
+  }catch(e){
+    // 2026-12-17.1：同步异常（解密/写入等）也 60 秒后重试
+    try{if(!window.__scRetryT){window.__scRetryT=setTimeout(function(){window.__scRetryT=null;silentCloudSync();},60000);}}catch(e2){}
+  }
 }
 setTimeout(silentCloudSync,2500);
 setInterval(silentCloudSync,300000);
@@ -1251,12 +1273,15 @@ async function loadFromCloud(){
       }
     ];
     // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
+    // 2026-12-17.1：全程状态反馈——用户此前点「载入云端」无任何反应，不知道是否有进展
+    try{showToast("⟳ 开始拉取云端快照（约 2MB，网络慢时可能 1-2 分钟）…","",90000);}catch(e){}
     var d=null,bestTime="";
-    try{ d=await sources[0](); }catch(e){ d=null; }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
+    try{ d=await sources[0](); }catch(e){ d=null; try{showToast("⚠ jsdelivr 通道失败，切直连通道…","",5000);}catch(e2){} }
+    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; try{showToast("⚠ 直连通道失败，切 GitHub API…","",5000);}catch(e2){} } }
     if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
     bestTime=(d&&d.time)||"";
-    if(!d)throw new Error("所有数据源均不可达");
+    if(!d)throw new Error("所有数据源均不可达（当前网络阻断，稍后重试或等自动同步）");
+    try{showToast("✓ 快照已拉取（"+bestTime.slice(0,19).replace("T"," ")+"批次），解密中…","",60000);}catch(e){}
     try{p2log("多源取数完成 bestTime="+bestTime);}catch(e){}
     if(d&&d.enc){
       var pwd=getPwd();
@@ -1283,7 +1308,22 @@ async function loadFromCloud(){
       var n=0;
       // 2026-12-04.1：周期筛选偏好（wb_dash_period）不写入本机——推送设备看几月就绑架所有载入设备的视图（今晨用户载入后永远变回 11 月即此因）
       Object.keys(d.ls).forEach(function(k){if(k==="wb_autosync_done"||k==="wb_snap_time"||k==="wb_dash_period")return;try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
-      if(d.tx){setTx(d.tx);}else{try{delTx();}catch(e){}}
+      // 2026-12-17.1 核心改造：载入云端改「合并」而非整体替换——云端按天覆盖本机同名日期（当月数据每日刷新、退订真实），
+      // 本机手动导入的历史月份（云端不含的日期）永远保留；用户重新导入历史月份时按天覆盖自然更新退订。
+      // 原实现 setTx(d.tx) 整体替换会把手动导入的 7-9 月数据直接冲掉。
+      if(d.tx){
+        var __old=getTx();
+        var __finalTx=d.tx;
+        if(__old&&__old.supplierDay&&d.tx.supplierDay){
+          var __m=mergeTx(__old,d.tx); // mergeTx(out=本机, incoming=云端)：云端按天覆盖，本机独有日期保留
+          var __r=0;for(const sp in __m.supplierDay)for(const dt in __m.supplierDay[sp])__r+=__m.supplierDay[sp][dt].dev||0;
+          __m.meta.rows=__r; // rows 重算全量 dev 合计（mergeTx 内部累加会双计）
+          __m.meta.time=d.tx.meta.time||""; // 数据版本以云端为准（下轮同步判定基准）
+          __finalTx=__m;
+          try{showToast("✓ 已合并载入：本机历史月份保留 + 云端当日数据刷新，写入本地…","ok",5000);}catch(e){}
+        }
+        setTx(__finalTx);
+      }else{try{delTx();}catch(e){}}
       try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
       // 2026-12-04.1：载入后把周期筛选跳到「最新有数据的月份」——用户手动拉新数据，期望直接看到最新月而非快照携带的旧月偏好
       // 2026-12-04.2 改条件式：仅当本机偏好月落后于云端数据最新月时才跳（「全部时间」无偏好不覆盖，正在看更新月份不打扰）
@@ -1298,8 +1338,10 @@ async function loadFromCloud(){
       }catch(e){}
       try{showToast("已载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"），正在写入本地存储…","ok",4000);}catch(e){}
       // 2026-11-26 修复：大 tx（>3.5MB）只存 IndexedDB（异步），必须等写完再刷新，否则竞态导致载入后数据丢失
-      if(d.tx&&typeof idbSet==="function"){
-        try{await idbSet(KTX,d.tx);}catch(e){}
+      // 2026-12-17.1 修复：这里原先写的是 d.tx（云端原始版）——会把上面刚合并好的结果（含本机历史月份）覆盖回云端版，
+      // 页面 reload 时 IndexedDB 优先于 localStorage 读取 → 历史月份丢失。改为写合并后的最终对象（setTx 已写 idb，这里兜底确认）。
+      if(d.tx&&typeof idbSet==="function"&&__finalTx&&__finalTx.supplierDay){
+        try{await idbSet(KTX,__finalTx);}catch(e){}
       }
       setTimeout(function(){location.reload();},400);
     }
