@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-15.2";
+  var APP_VER="2026-12-16.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1062,7 +1062,7 @@ async function snapDecrypt(snap,pwd){
 // 2026-12-15.1 再修复：实测损坏的 HTTP2 连接上连 abort 都不生效（fetch 挂 170 秒不 reject）——超时改 Promise.race 双保险，
 // 到点强制返回不依赖 abort；另增 jsdelivr CDN 备源（github.io/api.github.com 全断时实测仍可整包秒拉，缓存跟随 main 接近实时）。
 async function snapFetchSeg(url){
-  const SEG=131072,RETRY=5,SEGTO=45000;
+  const SEG=131072,RETRY=3,SEGTO=20000;
   function fetchTO(u,ms,headers){
     ms=ms||SEGTO;
     var ctl=new AbortController(),tm1,tm2;
@@ -1072,14 +1072,18 @@ async function snapFetchSeg(url){
   }
   var total=-1;
   for(var p=0;p<2&&total<0;p++){ // 探测总大小（Range: 0-0）
-    try{var r=await fetchTO(url+"&probe="+Date.now(),30000,{Range:"bytes=0-0"});
+    try{var r=await fetchTO(url+"&probe="+Date.now(),20000,{Range:"bytes=0-0"});
       if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
-      try{await r.arrayBuffer();}catch(e){}
-    }catch(e){await new Promise(function(res){setTimeout(res,1500);});}
+      else if(r.status===200){
+        // 2026-12-16.1 修复：jsdelivr 等服务器忽略 Range 直接回 200 整包——直接收下完成下载（原实现丢弃 body 只看状态，
+        // 再走分段路径反而对不支持 Range 的源重复拉整包，慢且可能超时失败）
+        return await r.json();
+      }
+    }catch(e){await new Promise(function(res){setTimeout(res,1000);});}
   }
-  if(total<0){ // 服务器不支持 Range（如 jsdelivr）或探测失败：退回整包下载（race 超时+重试）
+  if(total<0){ // 服务器不支持 Range 或探测失败：整包+超时+重试
     var last=null;
-    for(var i=0;i<3;i++){try{var r2=await fetchTO(url,90000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,2000);});}}
+    for(var i=0;i<3;i++){try{var r2=await fetchTO(url,60000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,1500);});}}
     throw last||new Error("下载失败");
   }
   var buf=new Uint8Array(total),off=0;
@@ -1092,11 +1096,17 @@ async function snapFetchSeg(url){
         var b=new Uint8Array(await r3.arrayBuffer());
         if(!b.length||off+b.length>total)throw new Error("段长度异常 "+b.length);
         buf.set(b,off);off+=b.length;ok=true;
-      }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1000);});}
+      }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,800);});}
     }
     if(!ok)throw err2||new Error("分段下载失败@"+off);
   }
   return JSON.parse(new TextDecoder("utf-8").decode(buf));
+}
+// 2026-12-16.1 带总时限的源包装：单源最多 limit 毫秒，超时立即弃源切下一个（防慢源拖死整个同步周期——
+// 实测 github.io 分段在坏网络下每段 45 秒超时反复重试，150 秒只爬 0.5MB，用户页面长期停旧批次）
+function withDeadline(promiseFactory,limit){
+  var tmo=new Promise(function(_,rej){setTimeout(function(){rej(new Error("源时限("+Math.round(limit/1000)+"s)到，切下源"));},limit);});
+  return Promise.race([promiseFactory(),tmo]);
 }
 
 // ===== 自绘输入弹窗（口令/令牌输入，替代原生 prompt，iframe 沙箱安全）=====
@@ -1156,11 +1166,12 @@ async function silentCloudSync(){
     var __pwd=getPwd();if(!__pwd)return; // 未设口令（从未同步过）则不自动
     var t=Date.now();
     var sources=[
-      async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
-        return await snapFetchSeg("snapshot-v2.json?t="+t);
+      async function(){ // 2026-12-16.1 源序反转：jsdelivr CDN 首选（实测 2.9 秒整包拉回 2.18MB 最新批次，缓存跟随 main 准实时）；
+        // 拉 jsdelivr 时先尝试 Range 分段、不支持则自动整包；拉到旧批次（缓存滞后）会被 time 守卫忽略，无害
+        return await withDeadline(function(){ return snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t); },60000);
       },
-      async function(){ // 2026-12-15.1：jsdelivr CDN 备源——github.io/api.github.com 全断时实测仍可整包秒拉；拉到旧批次会被 time 守卫忽略，无害
-        return await snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      async function(){ // Pages 同源快照（2026-12-16.1 降为第二源：坏网络下分段慢，但同源直连不受 jsdelivr 缓存滞后影响，作精确源）
+        return await withDeadline(function(){ return snapFetchSeg("snapshot-v2.json?t="+t); },90000);
       },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
@@ -2525,6 +2536,16 @@ function renderPartySupMatrix(tx){
   const txtFor=rate=>rate>=35?'#991b1b':rate>=25?'#92400e':'#065f46';
   const totalDev=rowKeys.reduce((s,p)=>s+rowsP[p].dev,0);
   const rowShow=rowKeys.slice(0,60);
+  // 2026-12-16.1 注入修复：单元格点击改用 data-idx + 事件委托（原 onclick 内嵌 JSON.stringify(p) ——名称含单引号会截断属性致注入/报错；委托后名称不进 DOM 属性）
+  const cellIdx=[];
+  box.onclick=null;
+  box.addEventListener("click",function(ev){
+    const td=ev.target.closest("td[data-psi]");
+    if(!td)return;
+    const i=+td.getAttribute("data-psi");
+    const cc=cellIdx[i];
+    if(cc){try{pspShow(cc.p,cc.sp);}catch(e){}}
+  });
   let html=`<thead><tr><th style="text-align:left">渠道方＼供货方</th>`+colShow.map(sp=>`<th title="${esc(sp)}">${esc(supplierLabel(sp)||sp)}</th>`).join("")+`<th>行合计</th></tr></thead><tbody>`;
   html+=rowShow.map(p=>{
     const rp=rowsP[p];
@@ -2533,8 +2554,8 @@ function renderPartySupMatrix(tx){
       if(!c||!c.dev)return '<td style="background:#f3f4f6"><span style="color:#9ca3af;font-size:10.5px">未投放</span></td>';
       const rate=c.monthDev>0?c.unsub/c.monthDev*100:0;
       const tip=p+" × "+sp+"：发展 "+fmt(c.dev)+"（月包 "+fmt(c.monthDev)+"）· 退订 "+fmt(c.unsub)+" · 退订率 "+rate.toFixed(2)+"%\n点击查看该渠道在该供货方名下推广的产品";
-      // 2026-12-15.2：单元格可点击——弹窗列出该渠道×供货方名下推广的产品明细
-      return `<td style="background:${colorFor(rate)};cursor:pointer" title="${esc(tip)}" onclick='pspShow(${JSON.stringify(p)},${JSON.stringify(sp)})'><div style="font-weight:700;color:${txtFor(rate)}">${c.monthDev>0?rate.toFixed(1)+"%":"—"}</div><div style="font-size:10px;color:${txtFor(rate)}">${fmt(c.dev)} 单</div></td>`;
+      cellIdx.push({p:p,sp:sp});
+      return `<td data-psi="${cellIdx.length-1}" style="background:${colorFor(rate)};cursor:pointer" title="${esc(tip)}"><div style="font-weight:700;color:${txtFor(rate)}">${c.monthDev>0?rate.toFixed(1)+"%":"—"}</div><div style="font-size:10px;color:${txtFor(rate)}">${fmt(c.dev)} 单</div></td>`;
     }).join("");
     const rowRate=rp.monthDev>0?rp.unsub/rp.monthDev*100:0;
     const rowCls=rowRate>=35?'#b91c1c':rowRate>=25?'#92400e':'#065f46';
