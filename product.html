@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-16.2";
+  var APP_VER="2026-12-17.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1332,6 +1332,27 @@ missInit();
     }
     return JSON.parse(new TextDecoder("utf-8").decode(buf));
   }
+  // 2026-12-17.1：云端合并函数（与 dashboard mergeTx 同口径的简化版）——云端按天覆盖本机同名日期，
+  // 本机手动导入的历史月份（云端不含的日期）保留；月度桶等次要维度直接取云端。
+  function __cloudMergeTx(local,cloud){
+    const cov2=(a,b)=>{if(!b)return;for(const k in b){a[k]=a[k]||{};for(const dt in b[k])a[k][dt]=b[k][dt];}};
+    const cov3=(a,b)=>{if(!b)return;for(const k1 in b){a[k1]=a[k1]||{};for(const k2 in b[k1]){a[k1][k2]=a[k1][k2]||{};for(const dt in b[k1][k2])a[k1][k2][dt]=b[k1][k2][dt];}}};
+    const cov4=(a,b)=>{if(!b)return;for(const k1 in b){a[k1]=a[k1]||{};for(const k2 in b[k1]){a[k1][k2]=a[k1][k2]||{};for(const k3 in b[k1][k2]){a[k1][k2][k3]=a[k1][k2][k3]||{};for(const dt in b[k1][k2][k3])a[k1][k2][k3][dt]=b[k1][k2][k3][dt];}}}};
+    ["supplierDay","productDay","typeDay","attrDay","provDay","chDay","provOpDay","chOpDay"].forEach(k=>{if(cloud[k]&&local[k]!==undefined)cov2(local[k]=local[k]||{},cloud[k]);});
+    ["typeSupDay","attrSupDay","prodTypeDay","prodAttrDay","partySupDay"].forEach(k=>{if(cloud[k])cov3(local[k]=local[k]||{},cloud[k]);});
+    if(cloud.partySupProdDay)cov4(local.partySupProdDay=local.partySupProdDay||{},cloud.partySupProdDay);
+    // 月度桶/杂项：以云端为准（视图均从日粒度计算，月度桶仅存档用）
+    ["productMonth","prodSupMonth","typeSupMonth","attrSupMonth","prodTypeMonth","prodAttrMonth","prov","ch"].forEach(k=>{if(cloud[k])local[k]=cloud[k];});
+    var r=0;for(const sp in local.supplierDay)for(const dt in local.supplierDay[sp])r+=local.supplierDay[sp][dt].dev||0;
+    local.meta=local.meta||{};
+    local.meta.rows=r;
+    local.meta.time=(cloud.meta&&cloud.meta.time)||"";
+    if(cloud.meta){
+      local.meta.dateMax=cloud.meta.dateMax;
+      if(!local.meta.dateMin||(cloud.meta.dateMin&&cloud.meta.dateMin<local.meta.dateMin))local.meta.dateMin=cloud.meta.dateMin;
+    }
+    return local;
+  }
   // 2026-12-16.1 带总时限的源包装：单源最多 limit 毫秒，超时立即弃源切下一个（防慢源拖死同步周期）
   function __withDeadline(promiseFactory,limit){
     var tmo=new Promise(function(_,rej){setTimeout(function(){rej(new Error("源时限("+Math.round(limit/1000)+"s)到，切下源"));},limit);});
@@ -1390,27 +1411,36 @@ missInit();
         }
       }
       if(!d||!d.ls)throw new Error("云端快照为空");
-      __setB("✓ 已拉取，解密中…");
+       __setB("✓ 已拉取，解密中…");
+       try{__log("✓ 快照已拉取（"+(bestTime||"").slice(0,19).replace("T"," ")+"批次），解密中…");}catch(e2){}
       var cloudTime=(d.tx&&d.tx.meta&&d.tx.meta.time)||"";
       var localTx=null;
       try{localTx=JSON.parse(localStorage.getItem(__KTX)||"null");}catch(e){}
       var localTime=(localTx&&localTx.meta&&localTx.meta.time)||"";
-      async function applyCloud(){
-        __setB("⟳ 写入本地存储…");
-        var n=0;
-        Object.keys(d.ls).forEach(function(k){try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
-        if(d.tx){
-          try{localStorage.setItem(__KTX,JSON.stringify(d.tx));}catch(e){}
-          try{await __idbSet(__KTX,d.tx);}catch(e){}
-        }else{
-          try{localStorage.removeItem(__KTX);}catch(e){}
-          __idbDel(__KTX);
-        }
-        try{localStorage.setItem(__SNAPT,d.time||"");}catch(e){}
-        __log("已载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"），正在刷新…");
-        __setB("✓ 完成，正在刷新…");
-        setTimeout(function(){location.reload();},600);
-      }
+       async function applyCloud(){
+         __setB("⟳ 写入本地存储…");
+         var n=0;
+         Object.keys(d.ls).forEach(function(k){try{localStorage.setItem(k,d.ls[k]);n++;}catch(e){}});
+         // 2026-12-17.1：改合并写入（与 dashboard 同口径）——云端按天覆盖、本机手动导入的历史月份保留
+         if(d.tx){
+           var __oldTx=null;
+           try{__oldTx=JSON.parse(localStorage.getItem(__KTX)||"null");}catch(e){}
+           if(!__oldTx){try{__oldTx=(await __idbGet(__KTX))||null;}catch(e){}}
+           var __out=d.tx;
+           if(__oldTx&&__oldTx.supplierDay&&d.tx.supplierDay){
+             try{__out=__cloudMergeTx(__oldTx,d.tx);}catch(eM){__out=d.tx;}
+           }
+           try{localStorage.setItem(__KTX,JSON.stringify(__out));}catch(e){}
+           try{await __idbSet(__KTX,__out);}catch(e){}
+         }else{
+           try{localStorage.removeItem(__KTX);}catch(e){}
+           __idbDel(__KTX);
+         }
+         try{localStorage.setItem(__SNAPT,d.time||"");}catch(e){}
+         __log("已合并载入云端数据（"+n+" 项，数据截止 "+((d.tx&&d.tx.meta&&d.tx.meta.dateMax)||"")+"；本机历史月份保留），正在刷新…");
+         __setB("✓ 完成，正在刷新…");
+         setTimeout(function(){location.reload();},600);
+       }
       if(cloudTime&&cloudTime===localTime){
         __syncing=false;__setB("载入云端");
         __log("云端与本机数据一致，已是最新（更新于 "+cloudTime+"）");
@@ -1452,10 +1482,15 @@ async function __silentCloudSync(){
       }
     ];
      // 2026-12-01.2 修复：改串行同源优先（原先 allSettled 并行等最慢源）
+     // 2026-12-17.1：三源全失败时 60 秒后加速重试（直到拉到为止）
      var d=null,bestTime="";
      try{ d=await sources[0](); }catch(e){ d=null; }
      if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
      if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+     if(!d){
+       try{if(!window.__pscRetryT){window.__pscRetryT=setTimeout(function(){window.__pscRetryT=null;__silentCloudSync();},60000);}}catch(e2){}
+       return;
+     }
      bestTime=(d&&d.time)||"";
     // 2026-12-02.1 修复：加密快照的 tx 藏在密文 ct 内、顶层没有明文 tx——原 !d.tx 检查恒真直接 return，
     // 自动同步对加密快照从未生效（主看板同名函数已同步修复）。改为：先用本机已存口令解密再比对（与「同步云端」按钮同口径）；解密失败则静默退出。
@@ -1466,16 +1501,23 @@ async function __silentCloudSync(){
     if(!localTx){try{localTx=(await __idbGet(__KTX))||null;}catch(e){}} // 2026-12-02.1：大 tx 常驻 IndexedDB（localStorage 副本会被迁移清理），否则比对恒判「云端更新」
     var lm=(localTx&&localTx.meta&&localTx.meta.time)||"";
     if(cloudT===lm||cloudT<lm)return;
-    try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
-    try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
-    var __written=false;
-    try{localStorage.setItem("wb_workdash_tx",JSON.stringify(d.tx));__written=true;}catch(e){}
-    try{await __idbSet("wb_workdash_tx",d.tx);__written=true;}catch(e){}
-    if(!__written){return;}
-    try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
-    setTimeout(function(){location.reload();},800);
-  }catch(e){}
-}
+     try{if(localStorage.getItem("wb_autosync_done")===bestTime)return;}catch(e){}
+     try{localStorage.setItem("wb_snap_time",d.time||"");}catch(e){}
+     // 2026-12-17.1：静默同步改合并写入（与载入云端同口径）——云端按天覆盖、本机手动导入的历史月份保留
+     var __newTx=d.tx;
+     if(localTx&&localTx.supplierDay&&d.tx.supplierDay){
+       try{__newTx=__cloudMergeTx(localTx,d.tx);}catch(eM){__newTx=d.tx;}
+     }
+     var __written=false;
+     try{localStorage.setItem("wb_workdash_tx",JSON.stringify(__newTx));__written=true;}catch(e){}
+     try{await __idbSet("wb_workdash_tx",__newTx);__written=true;}catch(e){}
+     if(!__written){return;}
+     try{localStorage.setItem("wb_autosync_done",bestTime);}catch(e){}
+     setTimeout(function(){location.reload();},800);
+   }catch(e){
+     try{if(!window.__pscRetryT){window.__pscRetryT=setTimeout(function(){window.__pscRetryT=null;__silentCloudSync();},60000);}}catch(e2){}
+   }
+ }
 setTimeout(__silentCloudSync,2500);
 setInterval(__silentCloudSync,300000);
 
