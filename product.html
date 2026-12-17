@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-15.2";
+  var APP_VER="2026-12-16.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1293,7 +1293,7 @@ missInit();
   // 2026-12-14.1 再修复：段 128KB + 每段 45 秒超时 + 段重试 5 次。
   // 2026-12-15.1 再修复：超时改 Promise.race 双保险（实测损坏连接上 abort 不生效，fetch 挂 170 秒不 reject）；增 jsdelivr CDN 备源。
   async function __snapFetchSeg(url){
-    const SEG=131072,RETRY=5,SEGTO=45000;
+    const SEG=131072,RETRY=3,SEGTO=20000;
     function fetchTO(u,ms,headers){
       ms=ms||SEGTO;
       var ctl=new AbortController(),tm1,tm2;
@@ -1303,14 +1303,17 @@ missInit();
     }
     var total=-1;
     for(var p=0;p<2&&total<0;p++){
-      try{var r=await fetchTO(url+"&probe="+Date.now(),30000,{Range:"bytes=0-0"});
+      try{var r=await fetchTO(url+"&probe="+Date.now(),20000,{Range:"bytes=0-0"});
         if(r.status===206){var cr=r.headers.get("content-range"),m=cr&&cr.match(/\/(\d+)\s*$/);if(m)total=parseInt(m[1],10);}
-        try{await r.arrayBuffer();}catch(e){}
-      }catch(e){await new Promise(function(res){setTimeout(res,1500);});}
+        else if(r.status===200){
+          // 2026-12-16.1 修复：jsdelivr 等服务器忽略 Range 直接回 200 整包——直接收下完成下载（原实现丢弃 body 再走分段路径，对不支持 Range 的源反而慢且易超时）
+          return await r.json();
+        }
+      }catch(e){await new Promise(function(res){setTimeout(res,1000);});}
     }
-    if(total<0){ // 不支持 Range（如 jsdelivr）或探测失败：整包+超时+重试
+    if(total<0){ // 服务器不支持 Range 或探测失败：整包+超时+重试
       var last=null;
-      for(var i=0;i<3;i++){try{var r2=await fetchTO(url,90000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,2000);});}}
+      for(var i=0;i<3;i++){try{var r2=await fetchTO(url,60000);if(!r2.ok)throw new Error("HTTP "+r2.status);return await r2.json();}catch(e){last=e;await new Promise(function(res){setTimeout(res,1500);});}}
       throw last||new Error("下载失败");
     }
     var buf=new Uint8Array(total),off=0;
@@ -1323,11 +1326,16 @@ missInit();
           var b=new Uint8Array(await r3.arrayBuffer());
           if(!b.length||off+b.length>total)throw new Error("段长度异常 "+b.length);
           buf.set(b,off);off+=b.length;ok=true;
-        }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,1000);});}
+        }catch(e2){err2=e2;await new Promise(function(res){setTimeout(res,800);});}
       }
       if(!ok)throw err2||new Error("分段下载失败@"+off);
     }
     return JSON.parse(new TextDecoder("utf-8").decode(buf));
+  }
+  // 2026-12-16.1 带总时限的源包装：单源最多 limit 毫秒，超时立即弃源切下一个（防慢源拖死同步周期）
+  function __withDeadline(promiseFactory,limit){
+    var tmo=new Promise(function(_,rej){setTimeout(function(){rej(new Error("源时限("+Math.round(limit/1000)+"s)到，切下源"));},limit);});
+    return Promise.race([promiseFactory(),tmo]);
   }
   var __syncing=false;
   async function __wbLoadFromCloud(){
@@ -1338,11 +1346,11 @@ missInit();
       __setB("⟳ 拉取云端数据…");
       var t=Date.now();
       var sources=[
-      async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
-        return await __snapFetchSeg("snapshot-v2.json?t="+t);
+      async function(){ // 2026-12-16.1 源序反转：jsdelivr 首选（实测秒拉最新批次；缓存滞后时 time 守卫忽略旧批次）
+        return await __withDeadline(function(){ return __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t); },60000);
       },
-      async function(){ // 2026-12-15.1：jsdelivr CDN 备源（github.io 全断时实测仍可整包秒拉）
-        return await __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      async function(){ // Pages 同源（降为第二源：坏网络下分段慢但精确）
+        return await __withDeadline(function(){ return __snapFetchSeg("snapshot-v2.json?t="+t); },90000);
       },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
@@ -1427,11 +1435,11 @@ async function __silentCloudSync(){
     var __pwd=localStorage.getItem("snap_pwd")||"";if(!__pwd)return;
     var t=Date.now();
     var sources=[
-      async function(){ // Pages 同源快照（2026-12-11.1：分段下载，防大流 HTTP2 断流）
-        return await __snapFetchSeg("snapshot-v2.json?t="+t);
+      async function(){ // 2026-12-16.1 源序反转：jsdelivr 首选（实测秒拉最新批次）
+        return await __withDeadline(function(){ return __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t); },60000);
       },
-      async function(){ // 2026-12-15.1：jsdelivr CDN 备源（github.io 全断时实测仍可整包秒拉）
-        return await __snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      async function(){ // Pages 同源（降为第二源）
+        return await __withDeadline(function(){ return __snapFetchSeg("snapshot-v2.json?t="+t); },90000);
       },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
