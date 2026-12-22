@@ -1165,6 +1165,26 @@ async function silentCloudSync(){
   try{
     var __pwd=getPwd();if(!__pwd)return; // 未设口令（从未同步过）则不自动
     var t=Date.now();
+    // 2026-12-22.1 方案A：版本哨兵预检——txver.json(<100B) 与本机批次一致时跳过 2.4MB 整包下载+解密（云端没变时打开≈零加载）。
+    // 哨兵拉取失败/字段缺失 → 落回原整包路径（与旧版行为完全一致，永不因哨兵丢更新）
+    try{
+      var __lt0=getTx();var __lm0=(__lt0&&__lt0.meta&&__lt0.meta.time)||"";
+      if(__lm0){
+        var __vr=null;
+        try{
+          var __r0=await withDeadline(async function(){var rr=await fetch("txver.json?v="+t,{cache:"no-store"});if(!rr.ok)throw new Error("HTTP "+rr.status);return await rr.json();},8000);
+          if(__r0&&__r0.t)__vr=__r0;
+        }catch(eP){
+          try{var rr2=await fetch("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/txver.json?v="+t,{cache:"no-store"});if(rr2.ok){var j2=await rr2.json();if(j2&&j2.t)__vr=j2;}}catch(eP2){}
+        }
+        if(__vr&&__vr.t&&String(__vr.t)<=String(__lm0)){
+          // 云端批次 ≤ 本机存储批次：无需整包。本页开机渲染批次落后于本地存储时（其他标签页已更新），刷新跟上（与整包路径 __staleRender 同语义）
+          if(window.__bootTxTime&&String(__lm0)>String(window.__bootTxTime)&&(!document.activeElement||!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName||""))){setTimeout(function(){location.reload();},800);}
+          return;
+        }
+        // __vr.t > 本机 → 云端有新批次，继续走下方整包下载
+      }
+    }catch(eTv){/* 哨兵异常不阻断整包路径 */}
     var sources=[
       async function(){ // 2026-12-16.1 源序反转：jsdelivr CDN 首选（实测 2.9 秒整包拉回 2.18MB 最新批次，缓存跟随 main 准实时）；
         // 拉 jsdelivr 时先尝试 Range 分段、不支持则自动整包；拉到旧批次（缓存滞后）会被 time 守卫忽略，无害
@@ -1378,6 +1398,28 @@ async function doShareSync(reason){
     var lsAll={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("wb_")===0&&k!=="wb_autosync_done"&&k!=="wb_snap_time"&&k!=="wb_dash_period")lsAll[k]=localStorage.getItem(k);}
     var d={_export:"workdash_full",_v:4,time:new Date().toISOString(),ls:lsAll};
     var tx=getTx();if(tx)d.tx=tx;
+    // 2026-12-22.1 定稿规则落地：上传副本裁剪到「最新月往前3个自然月」（12-19 任务书：云端恒近3月、用户导入历史只在本机）。
+    // d.tx 为深拷贝——只裁上传副本，本机 tx（含手动导入的历史月份）原样不动；12-21 曾因浏览器整包推送把 7-9 月带回云端
+    if(d.tx&&d.tx.supplierDay){
+      try{
+        var __upTx=JSON.parse(JSON.stringify(d.tx));
+        var __latest="";
+        for(var __sp in __upTx.supplierDay){for(var __dd in __upTx.supplierDay[__sp]){if(__dd>__latest)__latest=__dd;}}
+        if(__latest&&__latest.length>=7){
+          var __uy=+__latest.slice(0,4),__um=+__latest.slice(5,7)-2;while(__um<=0){__um+=12;__uy--;}
+          var __ws=__uy+"-"+("0"+__um).slice(-2)+"-01";
+          var __pp2=function(o){for(var a in o)for(var dd in o[a]){if(dd<__ws)delete o[a][dd];}};
+          var __pp3=function(o){for(var a in o){for(var b in o[a]){for(var dd in o[a][b]){if(dd<__ws)delete o[a][b][dd];}}}};
+          var __pp4=function(o){for(var a in o){for(var b in o[a]){for(var c in o[a][b]){for(var dd in o[a][b][c]){if(dd<__ws)delete o[a][b][c][dd];}}}}};
+          ["supplierDay","productDay","typeDay","attrDay","provDay","chDay","provOpDay","chOpDay"].forEach(function(k){if(__upTx[k])__pp2(__upTx[k]);});
+          ["typeSupDay","attrSupDay","prodTypeDay","prodAttrDay","partySupDay"].forEach(function(k){if(__upTx[k])__pp3(__upTx[k]);});
+          if(__upTx.partySupProdDay)__pp4(__upTx.partySupProdDay);
+          var __rr=0,__mn="9999";for(var __sp2 in __upTx.supplierDay){for(var __dd2 in __upTx.supplierDay[__sp2]){__rr+=(__upTx.supplierDay[__sp2][__dd2].dev||0);if(__dd2<__mn)__mn=__dd2;}}
+          __upTx.meta.rows=__rr;if(__mn!=="9999")__upTx.meta.dateMin=__mn;
+          d.tx=__upTx;
+        }
+      }catch(eTr){/* 裁剪异常时按原样上传（宁多勿缺） */}
+    }
     var payload=JSON.stringify(d);
     // 内容校验：本地数据异常（空/过小）时拒绝上传，避免把云端快照写坏
     var keyCount=Object.keys(lsAll).length;
@@ -1444,6 +1486,16 @@ async function doShareSync(reason){
     if(ok){
       // 2026-11-30.5 修复：推送成功后把 wb_snap_time 推进到本次推送时间——否则新鲜度守卫会在下次推送时误判"云端更新"而拒绝，自动推送链条断裂
       try{localStorage.setItem("wb_snap_time",d.time||new Date().toISOString());}catch(e){}
+      // 2026-12-22.1 方案A：同步推送版本哨兵 txver.json（各端零整包预检依据）。失败不影响本次同步（每日管线会纠偏）
+      try{
+        var __tv={t:(d.tx&&d.tx.meta&&d.tx.meta.time)||"",s:d.time||"",sha:(j&&j.content&&j.content.sha)||"",size:(j&&j.content&&j.content.size)||0};
+        var __tvUrl="https://api.github.com/repos/"+GIT_SYNC.owner+"/"+GIT_SYNC.repo+"/contents/txver.json";
+        var __tvSha=null;
+        try{var __tr=await fetch(__tvUrl+"?t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+tk,"Accept":"application/vnd.github+json"}});if(__tr.ok){var __tj=await __tr.json();__tvSha=__tj.sha;}}catch(eTv0){}
+        var __tp=await fetch(__tvUrl,{method:"PUT",headers:{Authorization:"Bearer "+tk,"Accept":"application/vnd.github+json","Content-Type":"application/json"},
+          body:JSON.stringify({message:"txver "+(d.time||""),content:btoa(unescape(encodeURIComponent(JSON.stringify(__tv)))),sha:__tvSha||undefined,branch:"main"})});
+        try{if(!__tp.ok&&window.console&&console.log)console.log("txver 推送失败 "+__tp.status);}catch(eTv1){}
+      }catch(eTv){/* 哨兵失败不回滚快照 */}
       try{showToast("已推送云端（"+(reason||"数据更新")+"）","ok");}catch(e){}__btnRestore();__syncing=false;return true;
     }
     try{showToast("同步失败("+msg+")：请点右上「导出备份」下载文件后发送给 WorkBuddy 手动更新","err",8000);}catch(e){}
