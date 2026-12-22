@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-17.1";
+  var APP_VER="2026-12-22.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -18,6 +18,17 @@
       .then(function(r){if(!r.ok)throw 0;return r.json();})
       .then(function(info){
         if(!info.ver||info.ver===APP_VER)return;
+        // 2026-12-22.2 熔断守卫：同一版本此前已导航过、本页 APP_VER 仍不匹配 → 说明代码更新未生效（如部署时漏升 APP_VER），
+        // 继续导航只会无限刷新；改为显示提示并停止（本地数据不受影响）
+        try{
+          if(localStorage.getItem("wb_app_code_ver")===info.ver){
+            var b2=document.createElement("div");
+            b2.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#b45309;color:#fff;padding:10px 16px;font-size:14px;text-align:center;";
+            b2.textContent="⚠ 版本 "+info.ver+" 自动更新未生效，已停止自动刷新（数据不受影响）";
+            (document.body||document.documentElement).appendChild(b2);
+            return;
+          }
+        }catch(e){}
         var b=document.createElement("div");
         b.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#4f46e5;color:#fff;padding:10px 16px;font-size:14px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25);";
         b.textContent="⟳ 页面自动更新中（"+info.ver+"）…";
