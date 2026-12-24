@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.1";
+  var APP_VER="2026-12-24.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1239,33 +1239,49 @@ async function silentCloudSync(){
   try{
     var __pwd=getPwd();if(!__pwd)return; // 未设口令（从未同步过）则不自动
     var t=Date.now();
-    // 2026-12-22.1 方案A：版本哨兵预检——txver.json(<100B) 与本机批次一致时跳过 2.4MB 整包下载+解密（云端没变时打开≈零加载）。
-    // 哨兵拉取失败/字段缺失 → 落回原整包路径（与旧版行为完全一致，永不因哨兵丢更新）
+    // 2026-12-22.1 方案A：版本哨兵预检——txver.json(<100B) 与本机批次一致时跳过整包下载+解密（云端没变时打开≈零加载）。
+    // 哨兵拉取失败/字段缺失 → 落回原整包路径（与旧版行为完全一致，永不因哨兵丢更新）。
+    // 2026-12-24.3 修正：① 哨兵改为无条件拉取（需要其中的 commit sha 构造 jsdelivr 精确路径）；
+    //   ② 拉取顺序改为 同源Pages(10 分钟 CDN 窗口) → api.github.com(无缓存权威源) → jsdelivr(7 天缓存，仅兜底)——
+    //   实测 jsdelivr 对 @main 路径忽略 query 参数，12-24 发版后 txver.json 仍返回 7 天前旧值，不能作主源。
+    var __vr=null;
     try{
-      var __lt0=getTx();var __lm0=(__lt0&&__lt0.meta&&__lt0.meta.time)||"";
-      if(__lm0){
-        var __vr=null;
+      try{
+        var __r0=await withDeadline(async function(){var rr=await fetch("txver.json?v="+t,{cache:"no-store"});if(!rr.ok)throw new Error("HTTP "+rr.status);return await rr.json();},8000);
+        if(__r0&&__r0.t)__vr=__r0;
+      }catch(eP){
         try{
-          var __r0=await withDeadline(async function(){var rr=await fetch("txver.json?v="+t,{cache:"no-store"});if(!rr.ok)throw new Error("HTTP "+rr.status);return await rr.json();},8000);
-          if(__r0&&__r0.t)__vr=__r0;
-        }catch(eP){
+          var __ra=await withDeadline(async function(){
+            var rr=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/txver.json?t="+t,{cache:"no-store"});
+            if(!rr.ok)throw new Error("HTTP "+rr.status);
+            var jj=await rr.json();
+            return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(jj.content||"").replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));
+          },8000);
+          if(__ra&&__ra.t)__vr=__ra;
+        }catch(ePA){
           try{var rr2=await fetch("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/txver.json?v="+t,{cache:"no-store"});if(rr2.ok){var j2=await rr2.json();if(j2&&j2.t)__vr=j2;}}catch(eP2){}
         }
-        if(__vr&&__vr.t&&String(__vr.t)<=String(__lm0)){
-          // 云端批次 ≤ 本机存储批次：无需整包。本页开机渲染批次落后于本地存储时（其他标签页已更新），刷新跟上（与整包路径 __staleRender 同语义）
-          if(window.__bootTxTime&&String(__lm0)>String(window.__bootTxTime)&&(!document.activeElement||!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName||""))){setTimeout(function(){location.reload();},800);}
-          return;
-        }
-        // __vr.t > 本机 → 云端有新批次，继续走下方整包下载
+      }
+      var __lt0=getTx();var __lm0=(__lt0&&__lt0.meta&&__lt0.meta.time)||"";
+      if(__lm0&&__vr&&__vr.t&&String(__vr.t)<=String(__lm0)){
+        // 云端批次 ≤ 本机存储批次：无需整包。本页开机渲染批次落后于本地存储时（其他标签页已更新），刷新跟上（与整包路径 __staleRender 同语义）
+        if(window.__bootTxTime&&String(__lm0)>String(window.__bootTxTime)&&(!document.activeElement||!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName||""))){setTimeout(function(){location.reload();},800);}
+        return;
       }
     }catch(eTv){/* 哨兵异常不阻断整包路径 */}
+    // __vr.t > 本机（或本机无批次）→ 云端有新批次，继续走下方整包下载
+    // 2026-12-24.3 P3 修正：jsdelivr @main 路径缓存 7 天且忽略 query（12-24 发版后实测 @main 仍返回 1.86MB 旧快照），
+    // 改为按哨兵里的 commit sha 取精确路径——jsdelivr @<commit> 不吃 7 天缓存，实测 2.0 秒拿到 159KB 新快照；并加 raw 回退源。
+    var __cref=(__vr&&__vr.c)?("@"+__vr.c):"@main";
     var sources=[
-      async function(){ // 2026-12-16.1 源序反转：jsdelivr CDN 首选（实测 2.9 秒整包拉回 2.18MB 最新批次，缓存跟随 main 准实时）；
-        // 拉 jsdelivr 时先尝试 Range 分段、不支持则自动整包；拉到旧批次（缓存滞后）会被 time 守卫忽略，无害
-        return await withDeadline(function(){ return snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t); },60000);
+      async function(){ // jsdelivr 精确路径（哨兵 commit 优先，缺省回落 @main）
+        return await withDeadline(function(){ return snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01"+__cref+"/snapshot-v2.json?sv="+t); },60000);
       },
-      async function(){ // Pages 同源快照（2026-12-16.1 降为第二源：坏网络下分段慢，但同源直连不受 jsdelivr 缓存滞后影响，作精确源）
+      async function(){ // Pages 同源快照（10 分钟 CDN 窗口，精确源；国内实测较慢，列为第二源）
         return await withDeadline(function(){ return snapFetchSeg("snapshot-v2.json?t="+t); },90000);
+      },
+      async function(){ // raw.githubusercontent 回退（实测 4.8 秒可拿到最新批次）
+        return await withDeadline(function(){ return snapFetchSeg("https://raw.githubusercontent.com/nuohuai01/shuju01/main/snapshot-v2.json?v="+t); },60000);
       },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
@@ -1281,9 +1297,16 @@ async function silentCloudSync(){
     // 2026-12-17.1：三源全失败时 60 秒后加速重试（直到拉到为止）——用户反馈上午 10-12 点网络阻断期长时间无更新，
     // 原逻辑要等下一个 5 分钟周期且每周期只试一轮；现在失败后 1 分钟即重试，恢复即追上。
     var d=null,bestTime="";
-    try{ d=await sources[0](); }catch(e){ d=null; }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; } }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+    // 2026-12-24.3：按序取源并用哨兵快照时间校验批次——命中 CDN 旧缓存（jsdelivr @main 7 天 / Pages 10 分钟）时丢弃该源继续试下一个，
+    // 否则会把用户钉在旧格式快照上（实测 12-24 发版后 @main 仍给 1.86MB 旧包）。
+    for(var __si=0;__si<sources.length;__si++){
+      try{ d=await sources[__si](); }catch(e){ d=null; }
+      if(d&&d.time&&d._export){
+        if(__vr&&__vr.s&&String(d.time)!==String(__vr.s)){ d=null; continue; }
+        break;
+      }
+      d=null;
+    }
     if(!d){
       try{if(!window.__scRetryT){window.__scRetryT=setTimeout(function(){window.__scRetryT=null;silentCloudSync();},60000);}}catch(e2){}
       return; // 本轮失败，等加速重试
@@ -1349,12 +1372,27 @@ async function loadFromCloud(){
   __loadingCloud=true;
   try{
     var REPO="nuohuai01/shuju01", t=Date.now();
+    // 2026-12-24.3：取哨兵拿 commit sha（jsdelivr 精确路径）与快照时间（批次校验）；拉不到则降级为不校验
+    var __vr=null;
+    try{
+      var __r0=await fetch("txver.json?v="+t,{cache:"no-store"});
+      if(__r0.ok){var __j0=await __r0.json();if(__j0&&__j0.t)__vr=__j0;}
+    }catch(eS1){
+      try{
+        var __ra=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/txver.json?t="+t,{cache:"no-store"});
+        if(__ra.ok){var __ja=await __ra.json();var __ta=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(__ja.content||"").replace(/\s/g,"")),function(c){return c.charCodeAt(0);})));if(__ta&&__ta.t)__vr=__ta;}
+      }catch(eS2){}
+    }
+    var __cref=(__vr&&__vr.c)?("@"+__vr.c):"@main";
     var sources=[
-      async function(){ // 2026-12-24.1 P3：jsdelivr CDN 提到首位——Pages 国内实测 1.44MB 需 160s，jsdelivr 走边缘且 brotli；带 ?sv= 参数已实测能绕过 7 天缓存拿到最新批次
-        return await snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01@main/snapshot-v2.json?sv="+t);
+      async function(){ // 2026-12-24.3：jsdelivr 精确路径（哨兵 commit 优先）——@main 缓存 7 天会返回旧快照
+        return await snapFetchSeg("https://cdn.jsdelivr.net/gh/nuohuai01/shuju01"+__cref+"/snapshot-v2.json?sv="+t);
       },
       async function(){ // Pages 同源快照（备源，2026-12-11.1：分段下载，防大流 HTTP2 断流）
         return await snapFetchSeg("snapshot-v2.json?t="+t);
+      },
+      async function(){ // raw.githubusercontent 回退（实测 4.8 秒可拿到最新批次）
+        return await snapFetchSeg("https://raw.githubusercontent.com/nuohuai01/shuju01/main/snapshot-v2.json?v="+t);
       },
       async function(){ // Contents API 回退：metadata→blob
         var r1=await fetch("https://api.github.com/repos/nuohuai01/shuju01/contents/snapshot-v2.json?t="+t,{cache:"no-store"});
@@ -1368,11 +1406,17 @@ async function loadFromCloud(){
     ];
     // 2026-12-01.2 修复：allSettled 并行等最慢源（Contents blob 约几十秒）→ 改串行同源优先，仅同源失败才回退
     // 2026-12-17.1：全程状态反馈——用户此前点「载入云端」无任何反应，不知道是否有进展
-    try{showToast("⟳ 开始拉取云端快照（约 2MB，网络慢时可能 1-2 分钟）…","",90000);}catch(e){}
+    try{showToast("⟳ 开始拉取云端快照（约 160KB，网络慢时可能 1-2 分钟）…","",90000);}catch(e){}
     var d=null,bestTime="";
-    try{ d=await sources[0](); }catch(e){ d=null; try{showToast("⚠ jsdelivr 通道失败，切直连通道…","",5000);}catch(e2){} }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[1](); }catch(e){ d=null; try{showToast("⚠ 直连通道失败，切 GitHub API…","",5000);}catch(e2){} } }
-    if(!(d&&d.time&&d._export)){ try{ d=await sources[2](); }catch(e){ d=null; } }
+    // 2026-12-24.3：按序取源并用哨兵快照时间校验批次，命中 CDN 旧缓存则换下一个源
+    for(var __si=0;__si<sources.length;__si++){
+      try{ d=await sources[__si](); }catch(e){ d=null; try{showToast("⚠ 通道"+__si+"失败，切下一源…","",5000);}catch(e2){} }
+      if(d&&d.time&&d._export){
+        if(__vr&&__vr.s&&String(d.time)!==String(__vr.s)){ d=null; continue; }
+        break;
+      }
+      d=null;
+    }
     bestTime=(d&&d.time)||"";
     if(!d)throw new Error("所有数据源均不可达（当前网络阻断，稍后重试或等自动同步）");
     try{showToast("✓ 快照已拉取（"+bestTime.slice(0,19).replace("T"," ")+"批次），解密中…","",60000);}catch(e){}
