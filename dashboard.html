@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.2";
+  var APP_VER="2026-12-24.3";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1095,6 +1095,8 @@ async function deriveKeyCached(pwd,saltB64){
   var k=await deriveKey(pwd,saltB64);
   try{await kkPut(ck,k);}catch(e){}
   return k;}
+// 2026-12-24.4 密钥预热：本机已存口令时提前派生，与快照下载并行（实测 PBKDF2 600k 冷派生 628ms 原本串行落在快照到达之后）
+try{var pw0=(typeof localStorage!=="undefined")?localStorage.getItem("snap_pwd"):"";if(pw0)setTimeout(function(){try{deriveKeyCached(pw0,APP_SALT_B64);}catch(e){}},50);}catch(e){}
 // 2026-12-24.2 方向D：明文 gzip 后再加密。
 // 原实现明文加密后 base64，密文伪随机 → 传输层 gzip/br 完全失效，1.128MB 明文要传 1.44MB。
 // 改后传输量约为原来的 1/8。旧快照（无 gzip 魔数）自动走原路径，向后兼容。
@@ -1363,7 +1365,7 @@ async function silentCloudSync(){
     try{if(!window.__scRetryT){window.__scRetryT=setTimeout(function(){window.__scRetryT=null;silentCloudSync();},60000);}}catch(e2){}
   }
 }
-setTimeout(silentCloudSync,2500);
+setTimeout(silentCloudSync,1200);
 setInterval(silentCloudSync,300000);
 
 async function loadFromCloud(){
@@ -2310,13 +2312,11 @@ async function csvAggregate(text,hm){
   return finalizeTx(ctx);
 }
 function finalizeTx(ctx){
-  // 大文件精简：渠道方明细只保留「未识别」的行（已识别的不需要重算），再截断到上限，大幅缩小存储/导出体积
-  if(ctx.partyRows.length>20000){
-    ctx.partyRows=ctx.partyRows.filter(r=>!chanInfo(r.p));
-    if(ctx.partyRows.length>20000)ctx.partyRows=ctx.partyRows.slice(0,20000);
-    ctx.partyRowsTrimmed=true;
-  }
-  return {meta:{file:window.__txFile,importedFiles:[window.__txFile],rows:ctx.rows,uniqueOrders:ctx.orderKeys.size,duplicated:ctx.orderDuplicated,skuSkipped:ctx.skuSkipped,statusSkipped:ctx.statusSkipped,dateSkipped:ctx.dateSkipped,time:new Date().toLocaleString("zh-CN"),dateMin:ctx.dateMin,dateMax:ctx.dateMax,statusCounts:ctx.statusCounts,partyRowsTrimmed:!!ctx.partyRowsTrimmed,partyMapped:ctx.partyMapped},
+  // 2026-12-24 P2 修正：原实现在超 20000 行时「只保留未识别渠道方的行」——已识别渠道方的明细被整段丢弃，
+  // 之后 recomputeChan 重算渠道类型/属性就会静默失真（页面无任何提示）。明细已随快照 gzip（占比 <0.1%），
+  // 不再为省体积牺牲正确性：改为完整保留 + 超限标记，由页面如实提示。
+  if(ctx.partyRows.length>20000){ctx.partyRowsOverflow=true;}
+  return {meta:{file:window.__txFile,importedFiles:[window.__txFile],rows:ctx.rows,uniqueOrders:ctx.orderKeys.size,duplicated:ctx.orderDuplicated,skuSkipped:ctx.skuSkipped,statusSkipped:ctx.statusSkipped,dateSkipped:ctx.dateSkipped,time:new Date().toLocaleString("zh-CN"),dateMin:ctx.dateMin,dateMax:ctx.dateMax,statusCounts:ctx.statusCounts,partyRowsOverflow:!!ctx.partyRowsOverflow,partyMapped:ctx.partyMapped},
     supplierDay:ctx.supplierDay,productDay:ctx.productDay,typeSupDay:ctx.typeSupDay,attrSupDay:ctx.attrSupDay,prodTypeDay:ctx.prodTypeDay,prodAttrDay:ctx.prodAttrDay,partySupDay:ctx.partySupDay,partySupProdDay:ctx.partySupProdDay,
     productMonth:ctx.productMonth,prodSupMonth:ctx.prodSupMonth,prov:ctx.prov,ch:ctx.ch,provDay:ctx.provDay,chDay:ctx.chDay,
     provOpDay:ctx.provOpDay,chOpDay:ctx.chOpDay,
@@ -2394,14 +2394,18 @@ function mergeTx(old, incoming){
     addDay3(out.prodAttrDay, incoming.prodAttrDay);
   }
   rebuildMonthFromDays();
+  // 2026-12-24 P2 修正 ①：原实现直接 concat，同一份明细会被反复并入（本机每次同步都把云端整批再叠一遍），
+  // 导致「渠道方映射」板块的出现次数与「未识别渠道方清单」导出逐次翻倍。改为按 p|d|s|sk 去重后追加。
   if(!Array.isArray(out.partyRows))out.partyRows=[];
-  if(Array.isArray(incoming.partyRows))out.partyRows=out.partyRows.concat(incoming.partyRows);
-  // 合并后若渠道方明细过大，仅保留未识别部分并截断，避免存储膨胀
-  if(out.partyRows.length>20000){
-    out.partyRows=out.partyRows.filter(r=>!chanInfo(r.p));
-    if(out.partyRows.length>20000)out.partyRows=out.partyRows.slice(0,20000);
-    out.meta.partyRowsTrimmed=true;
+  if(Array.isArray(incoming.partyRows)&&incoming.partyRows.length){
+    var __seen=Object.create(null);
+    for(var __i=0;__i<out.partyRows.length;__i++){var __r=out.partyRows[__i];__seen[(__r.p||"")+"|"+(__r.d||"")+"|"+(__r.s||"")+"|"+(__r.sk||"")]=1;}
+    for(var __j=0;__j<incoming.partyRows.length;__j++){var __q=incoming.partyRows[__j];
+      var __k=(__q.p||"")+"|"+(__q.d||"")+"|"+(__q.s||"")+"|"+(__q.sk||"");
+      if(!__seen[__k]){__seen[__k]=1;out.partyRows.push(__q);}}
   }
+  // 2026-12-24 P2 修正 ②：移除「只保留未识别渠道方」的静默截断（会让渠道类型/属性重算静默失真），改为完整保留 + 标记
+  if(out.partyRows.length>20000){out.meta.partyRowsOverflow=true;}
   out.provDay=out.provDay||{}; incoming.provDay=incoming.provDay||{}; cov2D(out.provDay, incoming.provDay);
   out.chDay=out.chDay||{}; incoming.chDay=incoming.chDay||{}; cov2D(out.chDay, incoming.chDay);
   out.provOpDay=out.provOpDay||{}; incoming.provOpDay=incoming.provOpDay||{}; cov2DN(out.provOpDay, incoming.provOpDay);
@@ -2575,7 +2579,7 @@ async function doImportCore(map){
       }
       msg+="，计入发展订单 "+fmt(tx.meta.uniqueOrders-sk-st-ds)+" 笔，累计 "+fmt(merged.meta.rows)+" 行（"+merged.meta.importedFiles.length+" 个文件）。";
       if(merged.meta.dateMin&&merged.meta.dateMax!=="0000"){msg+=" 数据区间 "+merged.meta.dateMin+"~"+merged.meta.dateMax+"。";}
-      if(tx.meta.partyRowsTrimmed||merged.meta.partyRowsTrimmed)msg+=" 大文件已精简渠道方明细（仅保留未识别渠道方，渠道类型/属性重算仅对保留部分生效）。";
+      if(tx.meta.partyRowsOverflow||merged.meta.partyRowsOverflow)msg+=" 渠道方明细已超过 2 万条（已完整保留，重算仍准确，但本机存储与上传体积偏大）。";
       msg+=" 状态分布："+scStr;
     window.__lastImportStatus="ok";
     showToast(msg,"ok");
@@ -3033,6 +3037,18 @@ function renderProduct(tx){
     limited.map(r=>{const col=r.rate>=35?'#ef4444':r.rate>=25?'#f59e0b':'#10b981';const wpct=maxDev>0?Math.round(r.dev/maxDev*100):0;
       return `<tr class="${r._hit?'sup-hit':''}">${r._hit?'<td class="nm"><b style="color:#854d0e">⭐ '+esc(r.pn)+'</b></td>':`<td class="nm">${esc(r.pn)}</td>`}<td><span class="cell-bar"><span class="cbfill"><i style="width:${wpct}%"></i></span><span class="cbval">${fmt(r.dev)}</span></span></td><td class="${r.hb==null?'flat':(r.hb>=0?'up':'down')}">${r.hb==null?'—':(r.hb>=0?'▲ +':'▼ ')+Math.abs(r.hb).toFixed(1)+'%'}</td><td>${fmt(r.unsub)}</td><td class="rate" style="color:${col}">${r.rate.toFixed(2)}%</td><td class="${r.rateH==null?'flat':(r.rateH>=0?'up':'down')}">${r.rateH==null?'—':(r.rateH>=0?'▲ +':'▼ ')+Math.abs(r.rateH).toFixed(1)+'%'}</td></tr>`;}).join("")+moreRow+`</tbody>`;
 }
+// 2026-12-24 P2：渠道方计数口径统一。
+// 优先用明细实时算（已按 p|d|s|sk 去重，口径与本机合并后的数据一致）；
+// 明细不在手时（将来明细独立成片后）回落到快照内置的 channelCounts（管线侧预聚合），首屏无需遍历明细。
+function partyCountMap(tx){
+  var cnt={};
+  if(tx&&Array.isArray(tx.partyRows)&&tx.partyRows.length){
+    for(var i=0;i<tx.partyRows.length;i++){var r=tx.partyRows[i];if(r.p)cnt[r.p]=(cnt[r.p]||0)+1;}
+    return cnt;
+  }
+  if(tx&&tx.channelCounts&&typeof tx.channelCounts==="object")return tx.channelCounts;
+  return cnt;
+}
 function recomputeChan(tx){
   if(!tx||!Array.isArray(tx.partyRows))return false;
   tx.typeDay={};tx.attrDay={};
@@ -3070,8 +3086,7 @@ function renderChanMap(tx){
     if(box)box.innerHTML="";
     return;
   }
-  const cnt={};
-  tx.partyRows.forEach(r=>{const p=r.p;if(p)cnt[p]=(cnt[p]||0)+1;});
+  const cnt=partyCountMap(tx);
   const allParties=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   const unrec=allParties.filter(p=>!chanInfo(p));
   if(unrec.length===0){
@@ -3352,8 +3367,8 @@ document.getElementById("btnChanTpl").onclick=()=>{
 function escCsv(v){const s=String(v==null?"":v).replace(/"/g,'""');return /[\r\n",]/.test(s)?'"'+s+'"':s;}
 document.getElementById("btnExportUnrec").onclick=()=>{
   const tx=getTx();
-  if(!tx||!Array.isArray(tx.partyRows)||tx.partyRows.length===0){showToast("当前没有渠道方数据","err");return;}
-  const cnt={};tx.partyRows.forEach(r=>{if(r.p)cnt[r.p]=(cnt[r.p]||0)+1;});
+  if(!tx||((!Array.isArray(tx.partyRows)||tx.partyRows.length===0)&&(!tx.channelCounts||!Object.keys(tx.channelCounts).length))){showToast("当前没有渠道方数据","err");return;}
+  const cnt=partyCountMap(tx);
   const unrec=Object.keys(cnt).filter(p=>!chanInfo(p)).sort((a,b)=>cnt[b]-cnt[a]);
   if(unrec.length===0){showToast("没有未识别渠道方","ok");return;}
   const csv="渠道方,渠道类型,渠道属性,出现次数\n"+unrec.map(p=>`${escCsv(p)},,,${cnt[p]}`).join("\n");
