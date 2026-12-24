@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.3";
+  var APP_VER="2026-12-24.4";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -82,6 +82,43 @@
   .tbl tr.off td:first-child{box-shadow:inset 3px 0 0 var(--red);}
   .edit-tip{font-size:12px;color:var(--muted);margin:-6px 0 12px;display:flex;align-items:center;gap:6px;}
   .edit-tip b{color:var(--primary);}
+  /* ===== 2026-12-24.5 产品清单对齐（看板 × 台账） ===== */
+  .align-stats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;}
+  .align-stat{display:flex;align-items:baseline;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;}
+  .align-stat b{font-size:16px;font-weight:700;color:var(--text);}
+  .align-stat span{color:var(--muted);}
+  .align-stat.info{border-color:#c7d2fe;background:#eef2ff;}
+  .align-stat.info b{color:var(--primary);}
+  .align-stat.ok{border-color:#a7f3d0;background:#ecfdf5;}
+  .align-stat.ok b{color:#047857;}
+  .align-stat.warn{border-color:#fcd34d;background:#fffbeb;}
+  .align-stat.warn b{color:#b45309;}
+  .align-hint{font-size:12px;color:var(--muted);margin:-6px 0 12px;line-height:1.6;}
+  .align-hint b{color:var(--text);}
+  .align-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;}
+  .align-actions .btn-add.ghost{background:#fff;color:var(--primary);border:1px solid var(--primary);}
+  .tag-pending{display:inline-block;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;font-size:11px;font-weight:600;margin-left:6px;vertical-align:middle;white-space:nowrap;}
+  .tbl tr.pending-row td{background:#fffbeb;}
+  .tbl tr.pending-row td:first-child{box-shadow:inset 3px 0 0 #f59e0b;}
+  .tbl tr.hot-row td{background:#f0fdf4;}
+  .tier-tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;}
+  .tier-active{background:#dcfce7;color:#15803d;}
+  .tier-stopped{background:#e5e7eb;color:#4b5563;}
+  .tier-zero{background:#f3f4f6;color:#9ca3af;}
+  .tier-registered{background:#dbeafe;color:#1d4ed8;}
+  #tblAlign{table-layout:fixed;width:100%;}
+  #tblAlign th,#tblAlign td{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+  #tblAlign td:nth-child(1){white-space:normal;line-height:1.35;overflow:hidden;text-overflow:clip;}
+  #tblAlign th:nth-child(1),#tblAlign td:nth-child(1){width:27%;}
+  #tblAlign th:nth-child(2),#tblAlign td:nth-child(2){width:7%;}
+  #tblAlign th:nth-child(3),#tblAlign td:nth-child(3){width:7%;}
+  #tblAlign th:nth-child(4),#tblAlign td:nth-child(4){width:10%;}
+  #tblAlign th:nth-child(5),#tblAlign td:nth-child(5){width:10%;}
+  #tblAlign th:nth-child(6),#tblAlign td:nth-child(6){width:12%;}
+  #tblAlign th:nth-child(7),#tblAlign td:nth-child(7){width:9%;}
+  #tblAlign th:nth-child(8),#tblAlign td:nth-child(8){width:18%;}
+  .align-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99995;display:none;padding:9px 18px;border-radius:10px;background:#065f46;color:#fff;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.18);}
+  .align-note{font-size:12px;color:var(--muted);}
   .num-in{width:100%;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:12px;font-family:inherit;text-align:right;background:#fff;color:var(--text);box-sizing:border-box;}
   .num-in:focus{outline:none;border-color:var(--primary);}
   .txt-in{width:100%;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:12px;font-family:inherit;background:#fff;color:var(--text);box-sizing:border-box;}
@@ -402,11 +439,46 @@ if(/share=1/.test(location.search)){(function(){
     </div>
     <div class="list-col">
 
+  <!-- 产品清单对齐（2026-12-24.5）：看板交易产品 × 台账登记 —— 解决「台账产品数量不跟随看板产品名增加」 -->
+  <section class="module" id="secAlign">
+    <h2 class="mod-title" onclick="toggleCollapse('align')" title="点击折叠 / 展开该区块">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+      <span class="t-txt">产品清单对齐（看板 <span id="cntBoard">–</span> ↔ 台账 <span id="cntLedgerU">–</span>）</span>
+      <span class="mod-chev" id="chevAlign">▾</span>
+    </h2>
+    <p class="align-hint">🧭 数据源与「数据看板」<b>完全同源</b>（同一份交易快照 tx.productDay）。<b>待登记</b> = 看板已出现、但台账尚未收录的产品；点「补入台账」会<b>新增</b>一条「待补属性」记录（名称 / 运营商 / 金额自动填，其余留空），补入后可继续编辑供货方、上下架状态等，删除即还原。宽带产品不参与联动（看板只统计存量权益包交易）。</p>
+    <div class="align-stats" id="alignStats"></div>
+    <div class="align-actions">
+      <button class="btn-add" id="btnAlignAddAll" onclick="event.stopPropagation();alignAddAll()" style="display:none;">⚡ 一键补入活跃缺口</button>
+      <button class="btn-add ghost" id="btnAlignAddEvery" onclick="event.stopPropagation();alignAddEvery()" style="display:none;">补入全部缺口</button>
+      <span class="align-note" id="alignNote"></span>
+    </div>
+    <div class="fbar" id="alignBar">
+      <input type="search" id="alignKw" placeholder="搜索产品名…" oninput="alignFilter()">
+      <select id="alignScope" onchange="alignFilter()" title="对齐范围">
+        <option value="missing">范围：待登记</option>
+        <option value="all">范围：全部看板产品</option>
+        <option value="registered">范围：已登记</option>
+      </select>
+      <select id="alignTier" onchange="alignFilter()" title="活跃度分层">
+        <option value="">活跃度：全部</option>
+        <option value="active">活跃（近 30 天有交易）</option>
+        <option value="stopped">停售（近 30 天无交易）</option>
+        <option value="zero">零交易（全周期无）</option>
+      </select>
+      <select id="alignOp" onchange="alignFilter()" title="按运营商筛选"><option value="">运营商：全部</option></select>
+      <button class="col-btn" style="margin-left:0;" onclick="alignReset()">重置</button>
+    </div>
+    <div class="tbl-scroll"><table class="tbl" id="tblAlign"><thead><tr>
+      <th>产品名</th><th>运营商</th><th>金额</th><th>近30日发展</th><th>累计发展</th><th>最后交易</th><th>状态</th><th>操作</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
   <!-- 存量上架产品 -->
   <section class="module" id="secStock">
     <h2 class="mod-title" onclick="toggleCollapse('stock')" title="点击折叠 / 展开该区块">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-      <span class="t-txt">存量上架产品（<span id="cntStock">0</span>）</span>
+      <span class="t-txt">存量上架产品（<span id="cntStock">0</span> 个产品 / <span id="cntStockRec">0</span> 条记录）</span>
       <span class="mod-chev" id="chevStock">▾</span>
       <span class="fbar-cnt" id="fqCnt"></span>
       <button class="btn-add" onclick="event.stopPropagation();openAdd('stock')">＋ 添加存量产品</button>
@@ -577,6 +649,8 @@ function setField(kind,key,field,val){
   const p=arr.find(x=>(kind==="stock"?x.offerId:x.productNo)===key);
   if(!p)return;
   p[field]=val;
+  // 2026-12-24.5：从看板补入的记录，属性补齐（供货方 + SKU状态 + 权益包状态）后自动摘掉「待补属性」标记
+  if(kind==="stock"&&p.pending&&p.supplier&&p.skuStatus&&p.status)p.pending=false;
   saveData(data);
   renderAll();
 }
@@ -724,7 +798,7 @@ function toggleCollapse(kind){
   applyCollapse();
 }
 function applyCollapse(){
-  [["stock","secStock","chevStock"],["broad","secBroad","chevBroad"]].forEach(function(x){
+  [["align","secAlign","chevAlign"],["stock","secStock","chevStock"],["broad","secBroad","chevBroad"]].forEach(function(x){
     const sec=document.getElementById(x[1]);if(!sec)return;
     const on=!!collapseState[x[0]];
     sec.classList.toggle("collapsed",on);
@@ -748,7 +822,7 @@ function statusClass(v){
 function statusToggle(kind,key,field,val,opts){
   let os=opts.slice();
   if(os.indexOf(val)<0) os.unshift(val); // 保证当前值可选
-  return `<span class="tg">`+os.map(o=>`<span class="tg-opt ${o===val?("on "+statusClass(o)):""}" onclick="setStatus('${kind}','${key}','${field}','${esc(o)}')">${esc(o)}</span>`).join("")+`</span>`;
+  return `<span class="tg">`+os.map(o=>`<span class="tg-opt ${o===val?("on "+statusClass(o)):""}" onclick="setStatus('${kind}','${key}','${field}','${esc(o)}')">${o?esc(o):"未设置"}</span>`).join("")+`</span>`;
 }
 function numInput(kind,key,field,val){
   return `<input class="num-in" type="text" inputmode="decimal" value="${esc(val)}" onchange="setNum('${kind}','${key}','${field}',this.value)">`;
@@ -881,9 +955,14 @@ function renderSummary(){
   const stock=mergedStock(), broad=mergedBroad();
   const baseStock=stock.filter(p=>f1(p)&&f2(p));
   const baseBroad=broad.filter(p=>f1(p)&&f2(p));
-  const all=[...baseStock,...baseBroad];
+  // 2026-12-24.5：从看板一键补入的「待补属性」记录既不在售也不算下架，单独统计，避免污染在售/下架口径
+  const pendStock=baseStock.filter(p=>p.pending);
+  const normStock=baseStock.filter(p=>!p.pending);
+  const all=[...normStock,...baseBroad];
   const total=all.length;
-  document.getElementById("cntStock").textContent=baseStock.length;
+  const uStock=uniqProductCount(baseStock);
+  document.getElementById("cntStock").textContent=uStock;
+  const _rec=document.getElementById("cntStockRec");if(_rec)_rec.textContent=baseStock.length;
   document.getElementById("cntBroad").textContent=baseBroad.length;
 
   const onShelf=all.filter(p=> onShelfStock(p)||onShelfBroad(p)).length;
@@ -898,11 +977,12 @@ function renderSummary(){
 
   const offCount=total-onShelf;
   document.getElementById("sumStats").innerHTML=`
-    <div class="stat-card"><div class="stat-n">${baseStock.length}</div><div class="stat-l">存量产品</div></div>
+    <div class="stat-card"><div class="stat-n">${uStock}</div><div class="stat-l">存量产品</div></div>
     <div class="stat-card"><div class="stat-n">${baseBroad.length}</div><div class="stat-l">宽带产品</div></div>
     <div class="stat-card"><div class="stat-n">${instCount}</div><div class="stat-l">涉及机构</div></div>
     <div class="stat-card"><div class="stat-n" style="color:${onShelf>0?'var(--green)':'var(--red)'}">${onShelf}</div><div class="stat-l">在售（${pct}%）</div></div>
-    <div class="stat-card"><div class="stat-n" style="color:${offCount>0?'var(--amber)':'var(--muted)'}">${offCount}</div><div class="stat-l">下架/未售</div></div>`;
+    <div class="stat-card"><div class="stat-n" style="color:${offCount>0?'var(--amber)':'var(--muted)'}">${offCount}</div><div class="stat-l">下架/未售</div></div>
+    <div class="stat-card" title="从数据看板一键补入、属性尚未补全的产品"><div class="stat-n" style="color:${pendStock.length?'#b45309':'var(--muted)'}">${pendStock.length}</div><div class="stat-l">待补属性</div></div>`;
   document.getElementById("sumRow").innerHTML=`
     <div class="sum-item"><span class="k">运营商分布</span><span class="v">${Object.keys(opSet).sort().map(k=>k+" "+opSet[k]).join(" · ")||"—"}</span></div>
     <div class="sum-item"><span class="k">涉及机构</span><span class="v">${Object.keys(instSet).sort().join(" · ")||"—"}</span></div>`;
@@ -993,8 +1073,8 @@ function renderTables(){
     if(k===sortKey)ar.textContent=sortDir==="asc"?" ▲":" ▼";
     else ar.textContent="";
   });
-  document.querySelector("#tblStock tbody").innerHTML=bs.map(p=>`<tr class="${onShelfStock(p)?'':'off'}">
-    <td class="nm-cell">${p.name?`<span class="nm-txt" title="${esc(p.name)}" onclick="nmEdit(this.parentNode,'stock','${esc(p.offerId)}','name')">${esc(p.name)}</span>`:'<span class="nm-txt empty">—</span>'}</td><td class="amt">${numInput("stock",p.offerId,"amount",p.amount)}</td><td>${opSelect("stock",p.offerId,"operator",p.operator)}</td>
+  document.querySelector("#tblStock tbody").innerHTML=bs.map(p=>`<tr class="${p.pending?'pending-row':(onShelfStock(p)?'':'off')}">
+    <td class="nm-cell">${p.name?`<span class="nm-txt" title="${esc(p.name)}" onclick="nmEdit(this.parentNode,'stock','${esc(p.offerId)}','name')">${esc(p.name)}</span>`:'<span class="nm-txt empty">—</span>'}${p.pending?'<span class="tag-pending">待补属性</span>':''}</td><td class="amt">${numInput("stock",p.offerId,"amount",p.amount)}</td><td>${opSelect("stock",p.offerId,"operator",p.operator)}</td>
     <td>${supSelect("stock",p.offerId,p.supplier)}</td>
     <td>${statusToggle("stock",p.offerId,"skuStatus",p.skuStatus,["上架","下架"])}</td>
     <td>${statusToggle("stock",p.offerId,"status",p.status,["开启","关闭"])}</td>
@@ -1021,7 +1101,237 @@ function setLayout(m){
 }
 setLayout(layoutMode);
 
-function renderAll(){renderSummary();renderFilter();renderFbar();applyCollapse();renderTables();}
+// ================= 产品清单对齐（2026-12-24.5）=================
+// 背景：数据看板每天由聚杰导出重聚合，产品名会新增；产品台账是人工登记制 → 数量长期落后于看板。
+// 本模块：看板 tx.productDay × 台账 wb_product_data → 差异集 → 一键补入（pending 待补属性）。
+// 设计约束（对齐 2026-12-24《产品台账联动方案》）：
+//   ① 差异引擎是纯函数（tx + 台账 → 差异集），面板本身零写操作；
+//   ② 补入是纯新增（offerId 前缀 auto:），删除即还原，绝不改动已有人工属性；
+//   ③ 名称归一化只用于匹配，不改存储；不做自动改名、不做编辑距离自动合并；
+//   ④ 看板只统计存量权益包交易，宽带产品（台账 10 条）与看板 0 命中 → 不参与联动。
+const ALIGN_K_IGNORE="wb_product_align_ignored";
+const ALIGN_ACTIVE_DAYS=30;
+const ALIGN_OPS=["电信","移动","联通","华数","广电"];
+let _alignTx=null,_alignDiff=null;
+let _alignScope="missing",_alignTier="",_alignOp="",_alignKw="";
+// 名称归一化：去首尾空白 → 连续空白折叠 → 全角括号转半角 → 破折号统一 → 转小写
+function aNorm(s){return String(s==null?"":s).trim().replace(/\s+/g," ").replace(/（/g,"(").replace(/）/g,")").replace(/[－—–]/g,"-").toLowerCase();}
+function aParseOp(n){for(const op of ALIGN_OPS){if(String(n).indexOf(op)>=0)return op;}return "";}
+function aParseAmt(n){const m=String(n||"").match(/(\d+(?:\.\d+)?)\s*元/);return m?String(Number(m[1])):"";}
+function aHash(s){let h=0x811c9dc5;const t=String(s);for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return ("00000000"+h.toString(16)).slice(-8);}
+function uniqProductCount(arr){const st=new Set();(arr||[]).forEach(p=>{const n=aNorm(p&&p.name);if(n)st.add(n);});return st.size;}
+function alignIgnored(){try{const v=JSON.parse(localStorage.getItem(ALIGN_K_IGNORE)||"[]");return Array.isArray(v)?v:[];}catch(e){return [];}}
+function alignSaveIgnored(arr){try{localStorage.setItem(ALIGN_K_IGNORE,JSON.stringify(arr));}catch(e){}}
+function alignIdbGet(k){return new Promise(function(res){try{
+  var r=indexedDB.open("wb_workdash_db",1);
+  r.onupgradeneeded=function(e){var db=e.target.result;if(!db.objectStoreNames.contains("kv"))db.createObjectStore("kv");};
+  r.onsuccess=function(){var db=r.result;try{var q=db.transaction("kv","readonly").objectStore("kv").get(k);q.onsuccess=function(){res(q.result);};q.onerror=function(){res(undefined);};}catch(e){res(undefined);}};
+  r.onerror=function(){res(undefined);};r.onblocked=function(){res(undefined);};
+}catch(e){res(undefined);}});}
+async function alignLoadTx(){
+  try{const s=localStorage.getItem("wb_workdash_tx");if(s){const v=JSON.parse(s);if(v&&v.productDay)return v;}}catch(e){}
+  try{const v=await alignIdbGet("wb_workdash_tx");if(v&&v.productDay)return v;}catch(e){}
+  return null;
+}
+// 差异引擎（纯函数）：看板 tx + 台账 → 行数组
+function alignBuildDiff(){
+  const tx=_alignTx||null;
+  const pd=(tx&&tx.productDay)||{};
+  const meta=(tx&&tx.meta)||{};
+  const dateMax=meta.dateMax||"";
+  const regMap=new Map();
+  (data.stock||[]).forEach(function(p){
+    const n=String(p.name||"").trim();if(!n)return;
+    const k=aNorm(n);
+    if(!regMap.has(k))regMap.set(k,{name:n,recs:[]});
+    regMap.get(k).recs.push(p);
+  });
+  const ign=new Set(alignIgnored().map(aNorm));
+  const rows=[];
+  Object.keys(pd).forEach(function(n){
+    const d=pd[n]||{};
+    let dev=0,unsub=0,last="",first="";
+    for(const dt in d){const v=d[dt]||{};dev+=Number(v.dev||0);unsub+=Number(v.unsub||0);if(dt>last)last=dt;if(!first||dt<first)first=dt;}
+    let rDev=0,rUn=0;
+    if(dateMax){
+      const cut=new Date(dateMax+"T00:00:00Z");
+      for(let i=0;i<ALIGN_ACTIVE_DAYS;i++){const dt=new Date(cut.getTime()-i*86400000).toISOString().slice(0,10);const v=d[dt]||{};rDev+=Number(v.dev||0);rUn+=Number(v.unsub||0);}
+    }
+    const tier=(rDev>0||rUn>0)?"active":((dev>0||unsub>0)?"stopped":"zero");
+    const reg=regMap.get(aNorm(n));
+    rows.push({name:n,op:aParseOp(n),amt:aParseAmt(n),dev:dev,unsub:unsub,rDev:rDev,rUn:rUn,last:last,first:first,tier:tier,
+      registered:!!reg,ignored:ign.has(aNorm(n)),records:reg?reg.recs.length:0});
+  });
+  // 台账有、看板无（本期无数据）
+  const boardNorm=new Set(Object.keys(pd).map(aNorm));
+  regMap.forEach(function(v,k){
+    if(boardNorm.has(k))return;
+    rows.push({name:v.name,op:prodOp(v.recs[0])||"",amt:"",dev:0,unsub:0,rDev:0,rUn:0,last:"",first:"",
+      tier:"ledgerOnly",registered:true,ignored:false,records:v.recs.length});
+  });
+  const w={active:0,stopped:1,zero:2,ledgerOnly:3};
+  rows.sort(function(a,b){
+    if(a.registered!==b.registered)return a.registered?1:-1;
+    if(w[a.tier]!==w[b.tier])return w[a.tier]-w[b.tier];
+    if(b.rDev!==a.rDev)return b.rDev-a.rDev;
+    if(b.dev!==a.dev)return b.dev-a.dev;
+    return a.name.localeCompare(b.name,"zh");
+  });
+  return {rows:rows,dateMax:dateMax,txTime:(meta.time||""),boardCount:Object.keys(pd).length};
+}
+function alignFlash(msg){
+  var el=document.getElementById("alignToast");
+  if(!el){el=document.createElement("div");el.id="alignToast";el.className="align-toast";document.body.appendChild(el);}
+  el.textContent="✓ "+msg;el.style.display="block";
+  if(el._t)clearTimeout(el._t);
+  el._t=setTimeout(function(){el.style.display="none";},2600);
+}
+function alignAddOne(idx){
+  var r=(_alignDiff&&_alignDiff.rows[idx]);if(!r||r.registered)return false;
+  var k=aNorm(r.name);
+  if((data.stock||[]).some(function(p){return aNorm(p.name)===k;}))return false;
+  var oid="auto:"+aHash(r.name);
+  if((data.stock||[]).some(function(p){return p.offerId===oid;}))return false;
+  data.stock.push({offerId:oid,name:r.name,operator:r.op||"",amount:r.amt||"",
+    supplier:"",skuStatus:"",status:"",interfaceId:"",
+    pending:true,txOnly:true,autoFrom:"board"});
+  return true;
+}
+function alignAddOneUI(idx){
+  if(alignAddOne(idx)){
+    saveData(data);renderAll();
+    alignFlash("已补入台账："+(_alignDiff.rows[idx]||{}).name);
+  }else{
+    alignFlash("该产品已在台账中，未重复添加");
+  }
+}
+function alignAddAll(){
+  var rows=(_alignDiff&&_alignDiff.rows)||[];
+  var list=rows.filter(function(r){return !r.registered&&!r.ignored&&r.tier==="active";});
+  if(!list.length){alignFlash("没有需要补入的活跃缺口");return;}
+  if(!confirm("将补入 "+list.length+" 个活跃产品到台账（仅名称/运营商/金额，其余留空待补）。\n补入后仍可编辑，删除即还原。继续？"))return;
+  var n=0;
+  list.forEach(function(r){if(alignAddOne(rows.indexOf(r)))n++;});
+  saveData(data);renderAll();
+  alignFlash("已补入 "+n+" 个活跃产品");
+}
+function alignAddEvery(){
+  var rows=(_alignDiff&&_alignDiff.rows)||[];
+  var list=rows.filter(function(r){return !r.registered&&!r.ignored;});
+  if(!list.length){alignFlash("没有待登记的产品");return;}
+  if(!confirm("将补入全部 "+list.length+" 个待登记产品（含停售 / 零交易）。\n补入后仍可编辑，删除即还原。继续？"))return;
+  var n=0;
+  list.forEach(function(r){if(alignAddOne(rows.indexOf(r)))n++;});
+  saveData(data);renderAll();
+  alignFlash("已补入 "+n+" 个产品");
+}
+function alignIgnore(idx){
+  var r=(_alignDiff&&_alignDiff.rows[idx]);if(!r)return;
+  var arr=alignIgnored();
+  if(!arr.some(function(x){return aNorm(x)===aNorm(r.name);}))arr.push(r.name);
+  alignSaveIgnored(arr);renderAlign();
+  alignFlash("已忽略："+r.name);
+}
+function alignRestore(idx){
+  var r=(_alignDiff&&_alignDiff.rows[idx]);if(!r)return;
+  var arr=alignIgnored().filter(function(x){return aNorm(x)!==aNorm(r.name);});
+  alignSaveIgnored(arr);renderAlign();
+  alignFlash("已恢复："+r.name);
+}
+function alignFilter(){
+  var e1=document.getElementById("alignScope"),e2=document.getElementById("alignTier"),e3=document.getElementById("alignOp"),e4=document.getElementById("alignKw");
+  _alignScope=e1?e1.value:"missing";_alignTier=e2?e2.value:"";_alignOp=e3?e3.value:"";_alignKw=e4?(e4.value||"").trim():"";
+  renderAlign();
+}
+function alignReset(){
+  var kw=document.getElementById("alignKw");if(kw)kw.value="";
+  var sc=document.getElementById("alignScope");if(sc)sc.value="missing";
+  var ti=document.getElementById("alignTier");if(ti)ti.value="";
+  var op=document.getElementById("alignOp");if(op)op.value="";
+  _alignScope="missing";_alignTier="";_alignOp="";_alignKw="";
+  renderAlign();
+}
+function renderAlign(){
+  var st=document.getElementById("alignStats"),tb=document.querySelector("#tblAlign tbody");
+  if(!st||!tb)return;
+  var cb=document.getElementById("cntBoard"),cu=document.getElementById("cntLedgerU");
+  var b1=document.getElementById("btnAlignAddAll"),b2=document.getElementById("btnAlignAddEvery");
+  if(!_alignTx){
+    if(cb)cb.textContent="–";
+    st.innerHTML='<div class="align-stat"><span>尚未同步到看板交易数据 —— 点右上角「⟳ 同步云端」后即可自动对齐</span></div>';
+    tb.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--muted)">无看板数据</td></tr>';
+    if(b1)b1.style.display="none";if(b2)b2.style.display="none";
+    return;
+  }
+  var D=(_alignDiff=alignBuildDiff());
+  var rows=D.rows;
+  var regRows=rows.filter(function(r){return r.registered;});
+  var missAll=rows.filter(function(r){return !r.registered;});
+  var miss=missAll.filter(function(r){return !r.ignored;});
+  var active=miss.filter(function(r){return r.tier==="active";});
+  var stopped=miss.filter(function(r){return r.tier==="stopped";});
+  var zero=miss.filter(function(r){return r.tier==="zero";});
+  var ledgerRows=(data.stock||[]).length;
+  var uLedger=uniqProductCount(data.stock||[]);
+  if(cb)cb.textContent=D.boardCount;
+  if(cu)cu.textContent=uLedger;
+  st.innerHTML=[
+    '<div class="align-stat"><b>'+uLedger+'</b><span>台账产品（'+ledgerRows+' 条记录）</span></div>',
+    '<div class="align-stat info"><b>'+D.boardCount+'</b><span>看板产品</span></div>',
+    '<div class="align-stat ok"><b>'+regRows.length+'</b><span>已登记</span></div>',
+    '<div class="align-stat warn"><b>'+missAll.length+'</b><span>待登记</span></div>',
+    '<div class="align-stat warn"><b>'+active.length+'</b><span>· 活跃</span></div>',
+    '<div class="align-stat"><b>'+stopped.length+'</b><span>· 停售</span></div>',
+    '<div class="align-stat"><b>'+zero.length+'</b><span>· 零交易</span></div>'
+  ].join("");
+  if(b1){b1.style.display=active.length?"":"none";b1.textContent="⚡ 一键补入活跃缺口（"+active.length+"）";}
+  if(b2){b2.style.display=miss.length?"":"none";b2.textContent="补入全部缺口（"+miss.length+"）";}
+  var note=document.getElementById("alignNote");
+  if(note)note.textContent=(D.dateMax?("看板数据截至 "+D.dateMax+" · 活跃度按近 "+ALIGN_ACTIVE_DAYS+" 天判定"):"")+(missAll.length-miss.length?(" · 已忽略 "+(missAll.length-miss.length)+" 项"):"");
+  var ob=document.getElementById("alignOp");
+  if(ob){
+    var ops=[];rows.forEach(function(r){if(r.op&&ops.indexOf(r.op)<0)ops.push(r.op);});
+    ob.innerHTML='<option value="">运营商：全部</option>'+ops.map(function(o){return '<option value="'+esc(o)+'"'+(_alignOp===o?" selected":"")+'>'+esc(o)+'</option>';}).join("");
+  }
+  var list=rows.filter(function(r){
+    if(_alignScope==="missing"&&r.registered)return false;
+    if(_alignScope==="registered"&&!r.registered)return false;
+    if(_alignTier&&r.tier!==_alignTier)return false;
+    if(_alignOp&&r.op!==_alignOp)return false;
+    if(_alignKw&&r.name.toLowerCase().indexOf(_alignKw.toLowerCase())<0)return false;
+    return true;
+  });
+  tb.innerHTML=list.map(function(r){
+    var i=rows.indexOf(r);
+    var tag=r.registered?'<span class="tier-tag tier-registered">已登记</span>'
+      :(r.tier==="active"?'<span class="tier-tag tier-active">活跃</span>'
+      :(r.tier==="stopped"?'<span class="tier-tag tier-stopped">停售</span>'
+      :(r.tier==="ledgerOnly"?'<span class="tier-tag tier-zero">本期无数据</span>'
+      :'<span class="tier-tag tier-zero">零交易</span>')));
+    var ops;
+    if(r.registered)ops='<span style="color:var(--muted);font-size:12px;">已在台账'+(r.records>1?('（'+r.records+' 条）'):'')+'</span>';
+    else if(r.ignored)ops='<span style="color:var(--muted);font-size:12px;">已忽略</span> <a class="linkbtn" onclick="alignRestore('+i+')">恢复</a>';
+    else ops='<a class="linkbtn" onclick="alignAddOneUI('+i+')">补入台账</a> <a class="linkbtn" onclick="alignIgnore('+i+')">忽略</a>';
+    var cls=(!r.registered&&r.tier==="active")?' class="hot-row"':'';
+    return '<tr'+cls+'>'+
+      '<td class="nm-cell" title="'+esc(r.name)+'">'+esc(r.name)+'</td>'+
+      '<td>'+(r.op?esc(r.op):"—")+'</td>'+
+      '<td class="amt">'+(r.amt?esc(r.amt):'<span style="color:var(--muted)">待填</span>')+'</td>'+
+      '<td class="amt">'+Number(r.rDev||0).toLocaleString("zh-CN")+'</td>'+
+      '<td class="amt">'+Number(r.dev||0).toLocaleString("zh-CN")+'</td>'+
+      '<td>'+(r.last?esc(r.last):"—")+'</td>'+
+      '<td>'+tag+'</td>'+
+      '<td class="ops">'+ops+'</td></tr>';
+  }).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted)">无符合条件的记录</td></tr>';
+}
+async function alignInit(){
+  var tx=await alignLoadTx();
+  if(tx)_alignTx=tx;
+  renderAlign();
+}
+alignInit();
+
+function renderAll(){renderSummary();renderFilter();renderFbar();applyCollapse();renderTables();renderAlign();}
 try{renderAll();}
 catch(e){
   console.error("产品台账渲染失败：",e);
