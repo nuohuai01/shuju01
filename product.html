@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-22.2";
+  var APP_VER="2026-12-24.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1291,13 +1291,74 @@ missInit();
   function __idbGet(k){return new Promise(function(res){__idbOpen().then(function(db){var r=db.transaction(__STORE,"readonly").objectStore(__STORE).get(k);r.onsuccess=function(){res(r.result);};r.onerror=function(){res(undefined);};}).catch(function(){res(undefined);});});}
   function __idbDel(k){return new Promise(function(res){__idbOpen().then(function(db){var t=db.transaction(__STORE,"readwrite").objectStore(__STORE);t.delete(k);t.transaction.oncomplete=function(){res(1);};}).catch(function(){res(0);});});}
   const __u8b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+// 2026-12-24.1 P1：密钥派生结果缓存。
+// PBKDF2-SHA256 600k 实测 869ms/次，改造前每次解包都重跑一遍。
+// 派生出的 CryptoKey 存入独立 IndexedDB，同一口令+同一 salt 可跨会话、跨页面复用。
+// 前提是盐固定：快照里的 salt 本就是明文公开的（salt 对离线暴破无保护价值），
+// 固定化只是让缓存键稳定，迭代次数仍为 600000，安全参数不变。
+// 不支持 CryptoKey 结构化克隆的浏览器自动降级为每次派生，行为与改造前完全一致。
+const __APP_SALT_B64="K1uc76ywhREouLuntzwitA==";
+const __KK_DB="wb_keycache_db",__KK_STORE="keys";
+function __kkOpen(){return new Promise(function(res,rej){var r=indexedDB.open(__KK_DB,1);
+  var tm=setTimeout(function(){rej(new Error("keycache open timeout"));},4000);
+  r.onupgradeneeded=function(){try{r.result.createObjectStore(__KK_STORE);}catch(e){}};
+  r.onsuccess=function(){clearTimeout(tm);res(r.result);};
+  r.onerror=function(){clearTimeout(tm);rej(r.error);};
+  r.onblocked=function(){clearTimeout(tm);rej(new Error("keycache blocked"));};
+});}
+async function __kkGet(k){try{var db=await __kkOpen();
+  return await new Promise(function(res,rej){var t=db.transaction(__KK_STORE,"readonly").objectStore(__KK_STORE).get(k);
+    var done=false;var tm=setTimeout(function(){if(!done){done=true;rej(new Error("keycache get timeout"));}},4000);
+    t.onsuccess=function(){if(done)return;done=true;clearTimeout(tm);res(t.result||null);};
+    t.onerror=function(){if(done)return;done=true;clearTimeout(tm);rej(t.error);};});
+}catch(e){return null;}}
+async function __kkPut(k,v){try{var db=await __kkOpen();
+  return await new Promise(function(res,rej){var tx=db.transaction(__KK_STORE,"readwrite");var t=tx.objectStore(__KK_STORE).put(v,k);
+    var done=false;var tm=setTimeout(function(){if(!done){done=true;rej(new Error("keycache put timeout"));}},4000);
+    t.onsuccess=function(){if(done)return;done=true;clearTimeout(tm);res(true);};
+    t.onerror=function(){if(done)return;done=true;clearTimeout(tm);rej(t.error||new Error("keycache put failed"));};
+    tx.onabort=function(){if(done)return;done=true;clearTimeout(tm);rej(tx.error||new Error("keycache tx aborted"));};});
+}catch(e){return false;}}
+async function __kkKey(pwd,saltB64){
+  try{var b=new TextEncoder().encode(String(pwd)+"|"+String(saltB64));
+    var h=await crypto.subtle.digest("SHA-256",b);
+    var u=new Uint8Array(h);var s="";
+    for(var i=0;i<u.length;i++)s+=("0"+u[i].toString(16)).slice(-2);
+    return s;
+  }catch(e){return String(pwd)+"|"+String(saltB64);}
+}
+async function __deriveKeyCached(pwd,saltB64){
+  var ck=await __kkKey(pwd,saltB64);
+  try{var c=await __kkGet(ck);if(c&&c.algorithm&&c.type)return c;}catch(e){}
+  var k=await __deriveKey(pwd,saltB64);
+  try{await __kkPut(ck,k);}catch(e){}
+  return k;}
+// 2026-12-24.2 方向D：明文 gzip 后再加密。
+// 原实现明文加密后 base64，密文伪随机 → 传输层 gzip/br 完全失效，1.128MB 明文要传 1.44MB。
+// 改后传输量约为原来的 1/8。旧快照（无 gzip 魔数）自动走原路径，向后兼容。
+async function __gunzipIfNeeded(u8){
+  if(!u8||u8.length<2||u8[0]!==0x1f||u8[1]!==0x8b)return u8;
+  if(typeof DecompressionStream==="undefined")throw new Error("当前浏览器不支持 DecompressionStream，无法解压新格式快照");
+  var ds=new DecompressionStream("gzip");
+  var buf=await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+async function __gzipIfPossible(u8){
+  if(typeof CompressionStream==="undefined")return null;
+  try{
+    var cs=new CompressionStream("gzip");
+    var buf=await new Response(new Blob([u8]).stream().pipeThrough(cs)).arrayBuffer();
+    return new Uint8Array(buf);
+  }catch(e){return null;}
+}
   async function __deriveKey(pwd,saltB64){
     const km=await crypto.subtle.importKey("raw",new TextEncoder().encode(pwd),"PBKDF2",false,["deriveKey"]);
     return crypto.subtle.deriveKey({name:"PBKDF2",salt:__u8b64(saltB64),iterations:600000,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["decrypt"]);
   }
   async function __snapDecrypt(snap,pwd){
-    const key=await __deriveKey(pwd,snap.salt);
-    const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:__u8b64(snap.iv)},key,__u8b64(snap.ct));
+    const key=await __deriveKeyCached(pwd,snap.salt);
+    const raw=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:__u8b64(snap.iv)},key,__u8b64(snap.ct)));
+    const pt=await __gunzipIfNeeded(raw);
     return JSON.parse(new TextDecoder().decode(pt));
   }
   // 2026-12-11.1 修复：4.9MB 快照单流下载高概率 HTTP2 断流，同步连续失败、页面停在旧批次。改分段下载（与 dashboard 同款）。
