@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.4";
+  var APP_VER="2026-12-24.5";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1326,8 +1326,16 @@ function renderAlign(){
 }
 async function alignInit(){
   var tx=await alignLoadTx();
-  if(tx)_alignTx=tx;
+  if(tx){_alignTx=tx;renderAlign();return;}
   renderAlign();
+  // 2026-12-24.4：首屏快照尚未落地时（首次访问需下载+解密）轮询等待，避免面板长期停在「尚未同步」
+  var tries=0;
+  var iv=setInterval(async function(){
+    tries++;
+    var t=await alignLoadTx();
+    if(t){_alignTx=t;clearInterval(iv);renderAlign();return;}
+    if(tries>=40){clearInterval(iv);}
+  },1500);
 }
 alignInit();
 
