@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.2";
+  var APP_VER="2026-12-24.3";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1333,6 +1333,8 @@ async function __deriveKeyCached(pwd,saltB64){
   var k=await __deriveKey(pwd,saltB64);
   try{await __kkPut(ck,k);}catch(e){}
   return k;}
+// 2026-12-24.4 密钥预热：本机已存口令时提前派生，与快照下载并行（实测 PBKDF2 600k 冷派生 628ms 原本串行落在快照到达之后）
+try{var __pw0=(typeof localStorage!=="undefined")?localStorage.getItem("snap_pwd"):"";if(__pw0)setTimeout(function(){try{__deriveKeyCached(__pw0,__APP_SALT_B64);}catch(e){}},50);}catch(e){}
 // 2026-12-24.2 方向D：明文 gzip 后再加密。
 // 原实现明文加密后 base64，密文伪随机 → 传输层 gzip/br 完全失效，1.128MB 明文要传 1.44MB。
 // 改后传输量约为原来的 1/8。旧快照（无 gzip 魔数）自动走原路径，向后兼容。
@@ -1650,7 +1652,7 @@ async function __silentCloudSync(){
      try{if(!window.__pscRetryT){window.__pscRetryT=setTimeout(function(){window.__pscRetryT=null;__silentCloudSync();},60000);}}catch(e2){}
    }
  }
-setTimeout(__silentCloudSync,2500);
+setTimeout(__silentCloudSync,1200);
 setInterval(__silentCloudSync,300000);
 
   function __updBadge(){
