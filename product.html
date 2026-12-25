@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.5";
+  var APP_VER="2026-12-25.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -97,6 +97,8 @@
   .align-hint b{color:var(--text);}
   .align-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;}
   .align-actions .btn-add.ghost{background:#fff;color:var(--primary);border:1px solid var(--primary);}
+  .btn-add.ghost{background:#fff;color:var(--primary);border:1px solid var(--primary);}
+  .tag-synced{display:inline-block;padding:1px 7px;border-radius:999px;background:#e0e7ff;color:#4338ca;border:1px solid #c7d2fe;font-size:11px;font-weight:600;margin-left:6px;vertical-align:middle;white-space:nowrap;}
   .tag-pending{display:inline-block;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;font-size:11px;font-weight:600;margin-left:6px;vertical-align:middle;white-space:nowrap;}
   .tbl tr.pending-row td{background:#fffbeb;}
   .tbl tr.pending-row td:first-child{box-shadow:inset 3px 0 0 #f59e0b;}
@@ -482,6 +484,7 @@ if(/share=1/.test(location.search)){(function(){
       <span class="mod-chev" id="chevStock">▾</span>
       <span class="fbar-cnt" id="fqCnt"></span>
       <button class="btn-add" onclick="event.stopPropagation();openAdd('stock')">＋ 添加存量产品</button>
+      <button class="btn-add ghost" onclick="event.stopPropagation();refreshAutoStatus()" title="按订单明细重算：金额 / 供货方 / SKU状态 / 权益包状态（近 30 天无订单自动下架关闭；人工改过的值不覆盖）">↻ 按订单刷新</button>
     </h2>
     <p class="edit-tip">🖱️ <b>SKU状态 / 权益包状态</b> 列可直接点击左右切换；下架/关闭的商品会从「在售」统计中剔除（灰色行）。</p>
     <div class="fbar" id="fbarStock">
@@ -496,7 +499,7 @@ if(/share=1/.test(location.search)){(function(){
       </select>
       <button class="col-btn" style="margin-left:0;" onclick="clearFbar()">清除筛选</button>
     </div>
-    <div class="tbl-scroll"><table class="tbl" id="tblStock"><thead><tr><th class="sort-th" data-key="name" onclick="onSort('name')">权益包名称<span class="sort-arrow"></span></th><th class="sort-th" data-key="amount" onclick="onSort('amount')">金额<span class="sort-arrow"></span></th><th class="sort-th" data-key="operator" onclick="onSort('operator')">运营商<span class="sort-arrow"></span></th><th class="sort-th" data-key="supplier" onclick="onSort('supplier')">供货方<span class="sort-arrow"></span></th><th class="sort-th" data-key="skuStatus" onclick="onSort('skuStatus')">SKU状态<span class="sort-arrow"></span></th><th class="sort-th" data-key="status" onclick="onSort('status')">权益包状态<span class="sort-arrow"></span></th><th class="sort-th" data-key="interfaceId" onclick="onSort('interfaceId')">接口ID<span class="sort-arrow"></span></th><th>操作</th></tr></thead><tbody></tbody></table></div>
+    <div class="tbl-scroll"><table class="tbl" id="tblStock"><thead><tr><th class="sort-th" data-key="name" onclick="onSort('name')">权益包名称<span class="sort-arrow"></span></th><th class="sort-th" data-key="amount" onclick="onSort('amount')">金额<span class="sort-arrow"></span></th><th class="sort-th" data-key="operator" onclick="onSort('operator')">运营商<span class="sort-arrow"></span></th><th class="sort-th" data-key="supplier" onclick="onSort('supplier')">供货方<span class="sort-arrow"></span></th><th class="sort-th" data-key="skuStatus" onclick="onSort('skuStatus')">SKU状态<span class="sort-arrow"></span></th><th class="sort-th" data-key="status" onclick="onSort('status')">权益包状态<span class="sort-arrow"></span></th><th class="sort-th" data-key="interfaceId" onclick="onSort('interfaceId')">接口ID<span class="sort-arrow"></span><em style="font-style:normal;color:var(--muted);font-weight:400">（选填）</em></th><th>操作</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <!-- 宽带上架产品 -->
@@ -649,8 +652,10 @@ function setField(kind,key,field,val){
   const p=arr.find(x=>(kind==="stock"?x.offerId:x.productNo)===key);
   if(!p)return;
   p[field]=val;
+  // 2026-12-25.1：人工改动 → 解除该字段的「自动填」标记，此后规则重算不再覆盖用户的值
+  if(kind==="stock"&&p.autoFilled&&Object.prototype.hasOwnProperty.call(p.autoFilled,field))delete p.autoFilled[field];
   // 2026-12-24.5：从看板补入的记录，属性补齐（供货方 + SKU状态 + 权益包状态）后自动摘掉「待补属性」标记
-  if(kind==="stock"&&p.pending&&p.supplier&&p.skuStatus&&p.status)p.pending=false;
+  if(kind==="stock"&&p.pending&&p.supplier&&p.skuStatus&&p.status&&String(p.amount||"").trim())p.pending=false;
   saveData(data);
   renderAll();
 }
@@ -867,7 +872,7 @@ const STOCK_FIELDS=[
   {key:"supplier",label:"供货方",ph:"供货方名称",full:true},
   {key:"skuStatus",label:"SKU状态",select:["上架","下架"]},
   {key:"status",label:"权益包状态",select:["开启","关闭"]},
-  {key:"interfaceId",label:"接口ID",ph:"如 1000450"}
+  {key:"interfaceId",label:"接口ID（选填）",ph:"选填，如 1000450"}
 ];
 const BROAD_FIELDS=[
   {key:"name",label:"商品名称",ph:"如 杭州电信300M宽带新装一年",full:true},
@@ -1074,11 +1079,11 @@ function renderTables(){
     else ar.textContent="";
   });
   document.querySelector("#tblStock tbody").innerHTML=bs.map(p=>`<tr class="${p.pending?'pending-row':(onShelfStock(p)?'':'off')}">
-    <td class="nm-cell">${p.name?`<span class="nm-txt" title="${esc(p.name)}" onclick="nmEdit(this.parentNode,'stock','${esc(p.offerId)}','name')">${esc(p.name)}</span>`:'<span class="nm-txt empty">—</span>'}${p.pending?'<span class="tag-pending">待补属性</span>':''}</td><td class="amt">${numInput("stock",p.offerId,"amount",p.amount)}</td><td>${opSelect("stock",p.offerId,"operator",p.operator)}</td>
+    <td class="nm-cell">${p.name?`<span class="nm-txt" title="${esc(p.name)}" onclick="nmEdit(this.parentNode,'stock','${esc(p.offerId)}','name')">${esc(p.name)}</span>`:'<span class="nm-txt empty">—</span>'}${p.pending?'<span class="tag-pending">待补属性</span>':(p.txOnly?'<span class="tag-synced" title="由数据看板同步生成，属性可随时编辑">看板同步</span>':'')}</td><td class="amt">${numInput("stock",p.offerId,"amount",p.amount)}</td><td>${opSelect("stock",p.offerId,"operator",p.operator)}</td>
     <td>${supSelect("stock",p.offerId,p.supplier)}</td>
     <td>${statusToggle("stock",p.offerId,"skuStatus",p.skuStatus,["上架","下架"])}</td>
     <td>${statusToggle("stock",p.offerId,"status",p.status,["开启","关闭"])}</td>
-    <td>${textInput("stock",p.offerId,"interfaceId",p.interfaceId,"接口ID")}</td>
+    <td>${textInput("stock",p.offerId,"interfaceId",p.interfaceId,"选填")}</td>
     <td class="ops">${supKey(p)?`<a class="linkbtn" title="查看该供货方交易数据（弹窗展示）" href="javascript:void(0)" data-sup="${esc(supKey(p))}" data-pname="${esc(p.name)}" data-ifid="${esc(p.interfaceId||p.providerNo||"")}" onclick="showTxModal(this.dataset.sup, this.dataset.pname, this.dataset.ifid)">看数据</a> `:""}<button class="del-btn" onclick="askDel('stock','${esc(p.offerId)}','${esc(p.name)}')">删除</button></td></tr>`).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted)">无数据</td></tr>';
   document.querySelector("#tblBroad tbody").innerHTML=bb.map(p=>`<tr class="${onShelfBroad(p)?'':'off'}">
     <td title="${esc(p.name)}">${esc(p.name)}</td><td title="${esc(p.provider)}">${esc(archShortOf(p.provider))}</td><td title="${esc(p.operator)}">${esc(p.operator)}</td>
@@ -1194,7 +1199,9 @@ function alignAddOne(idx){
   if((data.stock||[]).some(function(p){return p.offerId===oid;}))return false;
   data.stock.push({offerId:oid,name:r.name,operator:r.op||"",amount:r.amt||"",
     supplier:"",skuStatus:"",status:"",interfaceId:"",
-    pending:true,txOnly:true,autoFrom:"board"});
+    pending:true,txOnly:true,autoFrom:"board",autoFilled:{}});
+  // 2026-12-25.1：补入后立刻按订单明细回填金额/供货方/状态
+  try{autoFillLedger(false);}catch(e){}
   return true;
 }
 function alignAddOneUI(idx){
@@ -1324,9 +1331,135 @@ function renderAlign(){
       '<td class="ops">'+ops+'</td></tr>';
   }).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted)">无符合条件的记录</td></tr>';
 }
+// ================= 台账字段自动回填（2026-12-25.1）=================
+// 背景：图2 圈出的「金额 / 供货方 / SKU状态 / 权益包状态」四列，其真值都在订单明细里，
+//   不该让人手工填——本模块按看板交易数据自动补齐。
+//   金额   ← tx.productMeta[产品名].amount（管线侧从「运营商产品价格」列聚合）
+//   供货方 ← tx.productMeta[产品名].supplier（「提供者(供货方)」列）→ 去项目档案筛出简称
+//   状态   ← 近 30 天有订单 → SKU上架 / 权益包开启；无订单 → SKU下架 / 权益包关闭
+// 纪律：① 只填「空字段」；② 上一次是自动填的字段可随规则重算；③ 人工改过的值永不被覆盖。
+const AUTO_FILL_DAYS=30;
+const AUTO_RULE_KEY="wb_prod_status_rule_v1";
+// 提供者(供货方) → 项目档案简称：先全名精确匹配，再互相包含，最后核心片段匹配
+function buildSupAliasMap(){
+  const list=[];
+  try{const raw=localStorage.getItem("wb_project_archive");if(raw){const a=JSON.parse(raw);if(Array.isArray(a))list.push(...a);}}catch(e){}
+  if(typeof SEED_ARCHIVES!=="undefined"&&Array.isArray(SEED_ARCHIVES))list.push(...SEED_ARCHIVES);
+  const m=new Map();
+  list.forEach(a=>{
+    const nm=String(a.name||"").trim();if(!nm)return;
+    const sh=String(a.short||"").trim()||nm;
+    if(!m.has(nm))m.set(nm,sh);
+  });
+  return m;
+}
+function supShortOf(rawName){
+  const s0=String(rawName||"").trim();if(!s0)return "";
+  const m=buildSupAliasMap();
+  if(m.has(s0))return m.get(s0);
+  let hit="";
+  const core=x=>String(x||"").replace(/(股份|有限|责任)公司|集团|科技|通信|网络/g,"").trim();
+  m.forEach((short,name)=>{
+    if(hit)return;
+    if(name.indexOf(s0)>=0||s0.indexOf(name)>=0){hit=short;return;}
+    const c1=core(s0),c2=core(name);
+    if(c1&&c2&&(c2.indexOf(c1)>=0||c1.indexOf(c2)>=0))hit=short;
+  });
+  if(hit)return hit;
+  const a=archShortOf(s0);
+  return (a&&a!==s0)?a:"";
+}
+// 当前值若是「档案全名」→ 返回其简称（含「档案名+后缀」变体，如「…分公司（全客）」）
+function supArchShort(v){
+  const s0=String(v||"").trim();if(!s0)return "";
+  const m=buildSupAliasMap();
+  if(m.has(s0)){const sh=m.get(s0);return (sh&&sh!==s0)?sh:"";}
+  let hit="";
+  m.forEach((sh,name)=>{if(hit)return;if(s0.indexOf(name)>=0&&sh&&sh!==s0)hit=sh;});
+  return hit;
+}
+// 产品在近 N 天内是否有订单（读看板 tx.productDay，与看板完全同源）
+function hasRecentOrders(name,days){
+  const tx=_alignTx;if(!tx||!tx.productDay)return null;
+  const d=tx.productDay[name];if(!d)return null;
+  const dateMax=(tx.meta&&tx.meta.dateMax)||"";if(!dateMax)return null;
+  const cut=new Date(dateMax+"T00:00:00Z");
+  for(let i=0;i<(days||AUTO_FILL_DAYS);i++){
+    const dt=new Date(cut.getTime()-i*86400000).toISOString().slice(0,10);
+    const v=d[dt]||{};
+    if(Number(v.dev||0)>0||Number(v.unsub||0)>0)return true;
+  }
+  return false;
+}
+// 执行回填：返回被回填的字段数
+function autoFillLedger(force){
+  const tx=_alignTx;if(!tx)return 0;
+  const pm=tx.productMeta||{};
+  const hasMeta=Object.keys(pm).length>0;
+  // 首次上线：规则接管存量台账的状态（否则历史值会被当成人工设置，规则永远落不了地）
+  var firstRun=false;
+  try{firstRun=!localStorage.getItem(AUTO_RULE_KEY);}catch(e){}
+  let n=0;
+  (data.stock||[]).forEach(p=>{
+    const meta=pm[p.name]||null;
+    const af=p.autoFilled=p.autoFilled||{};
+    // 金额
+    if(meta&&meta.amount&&(!String(p.amount||"").trim()||(force&&af.amount))){
+      if(String(p.amount||"").trim()!==String(meta.amount)){p.amount=String(meta.amount);af.amount=1;n++;}
+    }
+    // 供货方：提供者(供货方) → 项目档案简称
+    //   空 → 填简称；已是档案全名 → 归一为简称；规则托管的旧值 → 随订单明细更新；用户手填的其它值不动
+    if(meta&&meta.supplier){
+      const want=supShortOf(meta.supplier);
+      const cur=String(p.supplier||"").trim();
+      if(want){
+        if(!cur){p.supplier=want;af.supplier=1;n++;}
+        else{
+          const curShort=supArchShort(cur);
+          if(curShort&&curShort!==cur){p.supplier=curShort;af.supplier=1;n++;}
+          else if(af.supplier&&cur!==want){p.supplier=want;af.supplier=1;n++;}
+        }
+      }
+    }
+    // SKU状态 / 权益包状态：近 30 天无订单 → 自动关闭
+    // 托管标记 af.skuStatus/af.status = 1 表示该字段由规则管理（可随订单数据重算）；
+    // 用户手工改过的字段会被 setField 摘掉标记 → 规则不再覆盖。
+    // 首次上线（wb_prod_status_rule_v1 未置位）时规则接管存量记录，否则老记录永远关不掉。
+    const active=hasRecentOrders(p.name,AUTO_FILL_DAYS);
+    if(active!==null){
+      const wantSku=active?"上架":"下架",wantSt=active?"开启":"关闭";
+      const takeSku=(af.skuStatus===1)||firstRun||!p.skuStatus;
+      const takeSt=(af.status===1)||firstRun||!p.status;
+      if(takeSku){
+        if(p.skuStatus!==wantSku){p.skuStatus=wantSku;n++;}
+        af.skuStatus=1;
+      }
+      if(takeSt){
+        if(p.status!==wantSt){p.status=wantSt;n++;}
+        af.status=1;
+      }
+    }
+    // 属性补齐 → 摘掉「待补属性」（接口ID 为选填，不参与判定）
+    if(p.pending&&p.supplier&&p.skuStatus&&p.status&&String(p.amount||"").trim())p.pending=false;
+  });
+  if(n){saveData(data);}
+  if(firstRun){try{localStorage.setItem(AUTO_RULE_KEY,"1");}catch(e){}}
+  return n;
+}
+function refreshAutoStatus(){
+  if(!_alignTx){alignFlash("尚未同步到看板交易数据，无法按订单刷新");return;}
+  var n=0;
+  try{n=autoFillLedger(true);}catch(e){alignFlash("刷新失败："+(e&&e.message||e));return;}
+  renderAll();
+  alignFlash(n?("已按订单明细刷新 "+n+" 个字段（人工改过的值未覆盖）"):("已是最新（无可刷新字段）"));
+}
 async function alignInit(){
   var tx=await alignLoadTx();
-  if(tx){_alignTx=tx;renderAlign();return;}
+  if(tx){
+    _alignTx=tx;
+    try{var n=autoFillLedger(false);if(n)console.log("[autoFill] 台账自动回填",n,"个字段");}catch(e){}
+    renderAll();renderAlign();return;
+  }
   renderAlign();
   // 2026-12-24.4：首屏快照尚未落地时（首次访问需下载+解密）轮询等待，避免面板长期停在「尚未同步」
   var tries=0;
