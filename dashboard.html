@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-24.5";
+  var APP_VER="2026-12-25.1";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -2177,8 +2177,32 @@ function parseCellsStr(xml,sst){
     m[col]=v;}
   return m;
 }
+// 2026-12-25.1：自动识别「金额」列（订单明细固定含「运营商产品价格」；长名优先，避免命中「订单金额/支付金额」）
+function detectAmountCol(h){
+  if(!h)return null;
+  const cand=["运营商产品价格","产品价格","商品价格","套餐价格","售价","价格","金额"];
+  const keys=Object.keys(h);
+  for(const c of cand){for(const k of keys){const t=String(h[k]==null?"":h[k]).trim();if(t===c||t.indexOf(c)>=0)return Number(k);}}
+  return null;
+}
+// 2026-12-25.1：产品级属性表清洗——金额/供货方各取众数（次数相同时取首次出现值），并把金额的 "10.00" 归一为 "10"
+function finalizeProductMeta(raw){
+  const out={};
+  for(const pn in raw){
+    const e=raw[pn]||{};
+    const top=(c)=>{
+      let best="",bn=-1;
+      for(const k in c){const n=c[k]||0;if(n>bn){bn=n;best=k;}}
+      return best;
+    };
+    let am=top(e.am||{});
+    if(am){const f=Number(am);if(!isNaN(f))am=(f===Math.floor(f)?String(f):String(f));}
+    out[pn]={amount:am,supplier:top(e.sm||{}),orders:e.orders||0};
+  }
+  return out;
+}
 function periodKey(d,gran){if(gran==="year")return d.slice(0,4);if(gran==="month")return d.slice(0,7);return d;}
-function makeCtx(){return{supplierDay:{},productDay:{},typeSupDay:{},attrSupDay:{},prodTypeDay:{},prodAttrDay:{},partySupDay:{},partySupProdDay:{},productMonth:{},prodSupMonth:{},prov:{},ch:{},provDay:{},chDay:{},provOpDay:{},chOpDay:{},typeDay:{},attrDay:{},typeSupMonth:{},attrSupMonth:{},prodTypeMonth:{},prodAttrMonth:{},partyRows:[],partyMapped:false,statusCounts:{},totalDev:0,totalMonthDev:0,totalUnsub:0,rows:0,dateMin:"9999",dateMax:"0000",orderKeys:new Set(),orderDuplicated:0,skuSkipped:0,statusSkipped:0,dateSkipped:0};}
+function makeCtx(){return{productMeta:{},supplierDay:{},productDay:{},typeSupDay:{},attrSupDay:{},prodTypeDay:{},prodAttrDay:{},partySupDay:{},partySupProdDay:{},productMonth:{},prodSupMonth:{},prov:{},ch:{},provDay:{},chDay:{},provOpDay:{},chOpDay:{},typeDay:{},attrDay:{},typeSupMonth:{},attrSupMonth:{},prodTypeMonth:{},prodAttrMonth:{},partyRows:[],partyMapped:false,statusCounts:{},totalDev:0,totalMonthDev:0,totalUnsub:0,rows:0,dateMin:"9999",dateMax:"0000",orderKeys:new Set(),orderDuplicated:0,skuSkipped:0,statusSkipped:0,dateSkipped:0};}
 function accRow(ctx,cm,hm){
   const g=k=>hm[k]!=null?(cm[hm[k]]||""):"";
   const status=g("status"),sp=g("supplier"),pn=g("product"),partyRaw=g("party"),dtRaw=g("date"),ono=g("ono"),udRaw=g("unsubdate");
@@ -2206,6 +2230,16 @@ function accRow(ctx,cm,hm){
     if(skip)ctx.skuSkipped++;
     // 发展总量含流量-次包；月包订单量（monthDev）= 非次包的发展订单（办理成功+退订订单）
     if(sp&&(cs.dev||cs.unsub)){ctx.supplierDay[sp]=ctx.supplierDay[sp]||{};const d=ctx.supplierDay[sp][dt]=ctx.supplierDay[sp][dt]||{dev:0,unsub:0,monthDev:0};if(cs.dev){d.dev++;ctx.totalDev++;}if(cs.dev&&!skip){d.monthDev++;ctx.totalMonthDev++;}if(cs.unsub&&!skip){d.unsub++;ctx.totalUnsub++;}}
+    // 2026-12-25.1：产品级属性表（金额 / 供货方）——产品台账自动补齐这两个字段的唯一数据源
+    if(pn&&(cs.dev||cs.unsub)){
+      var pm=ctx.productMeta[pn]=ctx.productMeta[pn]||{orders:0,am:{},sm:{}};
+      pm.orders++;
+      if(hm.amount!=null){
+        var av=String(cm[hm.amount]==null?"":cm[hm.amount]).trim();
+        if(av)pm.am[av]=(pm.am[av]||0)+1;
+      }
+      if(sp){pm.sm[sp]=(pm.sm[sp]||0)+1;}
+    }
     if(pn&&cs.dev){ctx.productMonth[pn]=ctx.productMonth[pn]||{};const mm=dt.slice(0,7);const pm=ctx.productMonth[pn][mm]=ctx.productMonth[pn][mm]||{dev:0,unsub:0,monthDev:0};pm.dev++;if(!skip)pm.monthDev++;if(cs.unsub&&!skip)pm.unsub++;
       // B3：同步累积日粒度权威数据（productDay），月度值在 mergeTx 读取时从日粒度派生
       ctx.productDay[pn]=ctx.productDay[pn]||{};const pd=ctx.productDay[pn][dt]=ctx.productDay[pn][dt]||{dev:0,unsub:0,monthDev:0};pd.dev++;if(!skip)pd.monthDev++;if(cs.unsub&&!skip)pd.unsub++;
@@ -2291,7 +2325,7 @@ async function xlsxAggregate(buf,hm){
   const ssLocal=getLocal(zip,"xl/sharedStrings.xml");let sst=[];if(ssLocal){try{const ssx=new TextDecoder().decode(await inflateData(ssLocal));const doc=new DOMParser().parseFromString(ssx,"application/xml");doc.querySelectorAll("si").forEach(si=>{let t="";si.querySelectorAll("t").forEach(tt=>{let p=tt.parentNode;while(p&&p!==si){if(p.nodeName==="rPh"||p.nodeName==="phoneticPr")return;p=p.parentNode;}t+=tt.textContent;});sst.push(t);});}catch(e){sst=[];}}
   const local=getLocal(zip,sheetFile);if(!local)throw new Error("找不到工作表");
   const reader=inflatedReader(local);let carry=new Uint8Array(0);const ctx=makeCtx();let headerDone=false;const ROWO=[...'<row'].map(c=>c.charCodeAt(0)),ROWC=[...'</row>'].map(c=>c.charCodeAt(0));
-  const acc=xml=>{const rn=+(xml.match(/\br="(\d+)"/)||[])[1]||0;if(!headerDone){headerDone=true;return;}if(rn===1)return;accRow(ctx,parseCellsStr(xml,sst),hm);};
+  const acc=xml=>{const rn=+(xml.match(/\br="(\d+)"/)||[])[1]||0;if(!headerDone){headerDone=true;hm.amount=detectAmountCol(parseCellsStr(xml,sst));return;}if(rn===1)return;accRow(ctx,parseCellsStr(xml,sst),hm);};
   let since=0;
   while(true){const {done,value}=await reader.read();if(done)break;const merged=new Uint8Array(carry.length+value.length);merged.set(carry,0);merged.set(value,carry.length);let pos=0;
     while(true){const o=findBytes(merged,ROWO,pos);if(o<0)break;const c=findBytes(merged,ROWC,o);if(c<0)break;acc(new TextDecoder().decode(merged.subarray(o,c+6)));pos=c+6;
@@ -2305,6 +2339,7 @@ async function xlsxAggregate(buf,hm){
 async function csvAggregate(text,hm){
   const rows=parseCSV(text);if(rows.length<2)return null;
   const ctx=makeCtx();
+  hm.amount=detectAmountCol(rows[0]);
   for(let i=1;i<rows.length;i++){
     const r=rows[i];if(r.every(c=>c==null||c===""))continue;const cm={};for(let j=0;j<r.length;j++)cm[j]=r[j]==null?"":String(r[j]);accRow(ctx,cm,hm);
     if(i%5000===0){const m=document.getElementById("txMeta");if(m)m.textContent="正在解析并汇总：已处理 "+fmt(ctx.rows)+" 行…";await new Promise(r=>setTimeout(r,0));}
@@ -2322,6 +2357,7 @@ function finalizeTx(ctx){
     provOpDay:ctx.provOpDay,chOpDay:ctx.chOpDay,
     typeDay:ctx.typeDay,attrDay:ctx.attrDay,typeSupMonth:ctx.typeSupMonth,attrSupMonth:ctx.attrSupMonth,prodTypeMonth:ctx.prodTypeMonth,prodAttrMonth:ctx.prodAttrMonth,
     partyRows:ctx.partyRows,
+    productMeta:finalizeProductMeta(ctx.productMeta),
     kpis:{dev:ctx.totalDev,monthDev:ctx.totalMonthDev,unsub:ctx.totalUnsub,rate:ctx.totalMonthDev?ctx.totalUnsub/ctx.totalMonthDev*100:0}};
 }
 function normCounts(v){
@@ -2331,6 +2367,14 @@ function normCounts(v){
 }
 function mergeTx(old, incoming){
   if(!old||!old.supplierDay) return incoming;
+  // 2026-12-25.1：产品级属性表合并——后导入的覆盖同名字段，缺失字段保留旧值（跨批次累积，不丢历史产品的金额/供货方）
+  if(incoming.productMeta){
+    if(!out.productMeta)out.productMeta={};
+    for(const pk in incoming.productMeta){
+      const nv=incoming.productMeta[pk]||{},ov=out.productMeta[pk]||{};
+      out.productMeta[pk]={amount:nv.amount||ov.amount||"",supplier:nv.supplier||ov.supplier||"",orders:(nv.orders||0)+(ov.orders||0)};
+    }
+  }
   const merge2D=(a,b)=>{ if(!b) return; for(const k in b){ a[k]=a[k]||{}; for(const d in b[k]){ const inc=b[k][d]||{dev:0,unsub:0}; const cur=a[k][d]||{dev:0,unsub:0}; cur.dev=inc.dev; cur.monthDev=inc.monthDev||0; cur.unsub=inc.unsub; a[k][d]=cur; } } };
   const add2D=(a,b)=>{ if(!b) return; for(const k in b){ a[k]=a[k]||{}; for(const p in b[k]){ const inc=b[k][p]||{dev:0,unsub:0}; const cur=a[k][p]||{dev:0,unsub:0}; cur.dev+=inc.dev; cur.monthDev=(cur.monthDev||0)+(inc.monthDev||0); cur.unsub+=inc.unsub; a[k][p]=cur; } } };
   const addMap=(a,b)=>{ if(!b) return; for(const k in b) a[k]=(a[k]||0)+b[k]; };
