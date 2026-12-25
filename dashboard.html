@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-25.3";
+  var APP_VER="2026-12-25.4";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -2367,14 +2367,6 @@ function normCounts(v){
 }
 function mergeTx(old, incoming){
   if(!old||!old.supplierDay) return incoming;
-  // 2026-12-25.1：产品级属性表合并——后导入的覆盖同名字段，缺失字段保留旧值（跨批次累积，不丢历史产品的金额/供货方）
-  if(incoming.productMeta){
-    if(!out.productMeta)out.productMeta={};
-    for(const pk in incoming.productMeta){
-      const nv=incoming.productMeta[pk]||{},ov=out.productMeta[pk]||{};
-      out.productMeta[pk]={amount:nv.amount||ov.amount||"",supplier:nv.supplier||ov.supplier||"",orders:(nv.orders||0)+(ov.orders||0)};
-    }
-  }
   const merge2D=(a,b)=>{ if(!b) return; for(const k in b){ a[k]=a[k]||{}; for(const d in b[k]){ const inc=b[k][d]||{dev:0,unsub:0}; const cur=a[k][d]||{dev:0,unsub:0}; cur.dev=inc.dev; cur.monthDev=inc.monthDev||0; cur.unsub=inc.unsub; a[k][d]=cur; } } };
   const add2D=(a,b)=>{ if(!b) return; for(const k in b){ a[k]=a[k]||{}; for(const p in b[k]){ const inc=b[k][p]||{dev:0,unsub:0}; const cur=a[k][p]||{dev:0,unsub:0}; cur.dev+=inc.dev; cur.monthDev=(cur.monthDev||0)+(inc.monthDev||0); cur.unsub+=inc.unsub; a[k][p]=cur; } } };
   const addMap=(a,b)=>{ if(!b) return; for(const k in b) a[k]=(a[k]||0)+b[k]; };
@@ -2388,6 +2380,14 @@ function mergeTx(old, incoming){
   const merge3D=(a,b)=>{ if(!b) return; for(const pn in b){ a[pn]=a[pn]||{}; for(const sp in b[pn]){ a[pn][sp]=a[pn][sp]||{}; for(const m in b[pn][sp]){ const inc=b[pn][sp][m]||{dev:0,unsub:0}; const cur=a[pn][sp][m]||{dev:0,unsub:0}; cur.dev=inc.dev; cur.monthDev=inc.monthDev||0; cur.unsub=inc.unsub; a[pn][sp][m]=cur; } } } };
   // 原地合并（不深拷贝旧数据）：old 来自 localStorage 可安全 mutate，避免大对象全量复制导致慢
   const out=old;
+  // 2026-12-25.1：产品级属性表合并——后导入的覆盖同名字段，缺失字段保留旧值（跨批次累积，不丢历史产品的金额/供货方）
+  if(incoming.productMeta){
+    if(!out.productMeta)out.productMeta={};
+    for(const pk in incoming.productMeta){
+      const nv=incoming.productMeta[pk]||{},ov=out.productMeta[pk]||{};
+      out.productMeta[pk]={amount:nv.amount||ov.amount||"",supplier:nv.supplier||ov.supplier||"",orders:(nv.orders||0)+(ov.orders||0)};
+    }
+  }
   ["supplierDay","productDay","typeSupDay","attrSupDay","prodTypeDay","prodAttrDay","partySupDay","partySupProdDay","productMonth","prodSupMonth","prov","ch","provDay","chDay","provOpDay","chOpDay","typeDay","attrDay","typeSupMonth","attrSupMonth","prodTypeMonth","prodAttrMonth","meta"].forEach(k=>{ if(out[k]==null) out[k]={}; });
   out.meta.importedFiles=out.meta.importedFiles||[];
   out.meta.statusCounts=out.meta.statusCounts||{};
