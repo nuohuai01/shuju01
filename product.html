@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-25.2";
+  var APP_VER="2026-12-25.3";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1399,7 +1399,7 @@ function autoFillLedger(force){
   // 首次上线：规则接管存量台账的状态（否则历史值会被当成人工设置，规则永远落不了地）
   var firstRun=false;
   try{firstRun=!localStorage.getItem(AUTO_RULE_KEY);}catch(e){}
-  let n=0;
+  let n=0,taken=0;
   (data.stock||[]).forEach(p=>{
     const meta=pm[p.name]||null;
     const af=p.autoFilled=p.autoFilled||{};
@@ -1432,18 +1432,19 @@ function autoFillLedger(force){
       const takeSt=(af.status===1)||firstRun||!p.status;
       if(takeSku){
         if(p.skuStatus!==wantSku){p.skuStatus=wantSku;n++;}
-        af.skuStatus=1;
+        af.skuStatus=1;taken++;
       }
       if(takeSt){
         if(p.status!==wantSt){p.status=wantSt;n++;}
-        af.status=1;
+        af.status=1;taken++;
       }
     }
     // 属性补齐 → 摘掉「待补属性」（接口ID 为选填，不参与判定）
     if(p.pending&&p.supplier&&p.skuStatus&&p.status&&String(p.amount||"").trim())p.pending=false;
   });
   if(n){saveData(data);}
-  if(firstRun){try{localStorage.setItem(AUTO_RULE_KEY,"1");}catch(e){}}
+  // 仅当确实接管过记录时才置位（空转不烧标记，避免首次接管被跳过）
+  if(firstRun&&taken>0){try{localStorage.setItem(AUTO_RULE_KEY,"1");}catch(e){}}
   return n;
 }
 function refreshAutoStatus(){
