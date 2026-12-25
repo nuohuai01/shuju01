@@ -7,7 +7,7 @@
 <script>
 /* ===== 页面自我更新引导块（稳定代码，此块保持不变；通过 api.github.com 无缓存通道自检与自我替换）===== */
 (function(){
-  var APP_VER="2026-12-25.1";
+  var APP_VER="2026-12-25.2";
   var SELF=(location.pathname.split("/").pop()||"dashboard.html");
   var REPO="nuohuai01/shuju01";
   function check(){
@@ -1466,7 +1466,12 @@ async function alignInit(){
   var iv=setInterval(async function(){
     tries++;
     var t=await alignLoadTx();
-    if(t){_alignTx=t;clearInterval(iv);renderAlign();return;}
+    if(t){
+      _alignTx=t;clearInterval(iv);
+      // 2026-12-25.1 修复：tx 由云端下载落地后，同样要执行自动回填（此前只 renderAlign，字段全空）
+      try{var n2=autoFillLedger(false);if(n2)console.log("[autoFill] 台账自动回填",n2,"个字段");}catch(e2){}
+      renderAll();renderAlign();return;
+    }
     if(tries>=40){clearInterval(iv);}
   },1500);
 }
